@@ -1,3 +1,4 @@
+using System.Buffers;
 using System.Numerics;
 using static Eleris.RawNet.Internal.TiffValues;
 
@@ -14,6 +15,7 @@ internal static class DngStructureReader
     private const ushort NewSubFileTypeTag = 254, WidthTag = 256, HeightTag = 257, BitsTag = 258, CompressionTag = 259, PhotometricTag = 262;
     private const ushort MakeTag = 271, ModelTag = 272, StripOffsetsTag = 273, SamplesPerPixelTag = 277, RowsPerStripTag = 278, StripByteCountsTag = 279, SoftwareTag = 305, DateTimeTag = 306;
     private const ushort TileWidthTag = 322, TileHeightTag = 323, TileOffsetsTag = 324, TileByteCountsTag = 325, SubIfdsTag = 330, SampleFormatTag = 339, ExifTag = 34665;
+    private const ushort CfaLayoutTag = 50711;
     private const ushort CfaDimensionTag = 33421, CfaPatternTag = 33422;
     private const ushort ExposureTimeTag = 33434, FNumberTag = 33437, IsoTag = 34855, DateTimeOriginalTag = 36867, OffsetTimeTag = 36880, OffsetTimeOriginalTag = 36881;
     private const ushort FocalLengthTag = 37386, BodySerialTag = 42033, LensModelTag = 42036;
@@ -25,12 +27,13 @@ internal static class DngStructureReader
     private const int MaxSubDirectories = 64;
     private const int MaxDataRanges = 1 << 20;
     private const int MaxDimension = 1 << 20;
+    private const int RangeChunk = 8192;
     private const int MaxLinearizationEntries = 1 << 16;
     private const int MaxPreviewBytes = 64 * 1024 * 1024;
     private const double MaxWhiteBalanceMultiplier = 64;
     private const int MaxBlackLevel = ushort.MaxValue;
 
-    public static RawStructure Read(ByteSource source, TiffReader reader, Ifd main)
+    public static RawStructure Read(ByteSource source, TiffReader reader, Ifd main, long mainOffset)
     {
         string? make = Text(reader, main, MakeTag);
         string? model = Text(reader, main, ModelTag) ?? Text(reader, main, UniqueCameraModelTag);
@@ -38,12 +41,19 @@ internal static class DngStructureReader
         // The raw image is in the first directory or in one of its sub-directories. A sub-directory that cannot be read is
         // skipped: another one may hold the image.
         var directories = new List<Ifd> { main };
+        var seen = new HashSet<long> { mainOffset };
         bool damaged = false;
         if (main.TryGet(SubIfdsTag, out IfdEntry subEntry))
         {
             int count = (int)Math.Min(subEntry.Count, MaxSubDirectories);
             for (int i = 0; i < count && reader.TryReadInteger(subEntry, i, out long offset); i++)
             {
+                // A directory listed twice, or one that is the first directory itself, is read once.
+                if (!seen.Add(reader.Origin + offset))
+                {
+                    continue;
+                }
+
                 try
                 {
                     directories.Add(reader.ReadIfd(reader.Origin + offset));
@@ -110,6 +120,10 @@ internal static class DngStructureReader
         {
             reason = "The raw image has several samples per pixel.";
         }
+        else if (Integer(reader, raw, CfaLayoutTag) is not null and not 1)
+        {
+            reason = "The colour filter array is not a rectangular grid (a staggered layout).";
+        }
         else if (sampleFormat != 1)
         {
             reason = "The samples of the raw image are not unsigned integers.";
@@ -172,7 +186,7 @@ internal static class DngStructureReader
         int top = activeArea?.Top ?? 0, left = activeArea?.Left ?? 0;
         RawRectangle area = ReadArea(reader, raw, activeArea, (int)width, (int)height);
         byte[]? planeColors = ReadPlaneColors(reader, raw);
-        CfaPattern pattern = cfa ? ReadPattern(reader, raw, planeColors, top, left) : CfaPattern.Unknown;
+        CfaPattern pattern = cfa && reason is null ? ReadPattern(reader, raw, planeColors, top, left) : CfaPattern.Unknown;
 
         // The clock offset must be the one of the date that is reported: OffsetTimeOriginal goes with DateTimeOriginal, OffsetTime with DateTime.
         // DNG files often keep the Exif tags in the first directory instead of an Exif directory: both are looked at.
@@ -204,7 +218,7 @@ internal static class DngStructureReader
             ActiveArea = area,
             WhiteBalance = ReadWhiteBalance(reader, main, planeColors),
             BlackLevel = samplesPerPixel == 1 ? ReadBlackLevel(reader, raw, top, left, pattern != CfaPattern.Unknown) : null,
-            WhiteLevel = ReadWhiteLevel(reader, raw, table is null ? (int)bits : outputBits),
+            WhiteLevel = ReadWhiteLevel(reader, raw, outputBits),
             CfaPattern = pattern,
             BitsPerSample = outputBits,
             Compression = Enum.IsDefined((RawCompression)compression) ? (RawCompression)compression : RawCompression.Unknown,
@@ -255,20 +269,43 @@ internal static class DngStructureReader
             throw new CorruptRawFileException("The raw image has an impossible number of strips or tiles");
         }
 
+        // The offsets and the counts are read by chunks (one read of the file for thousands of values).
         var ranges = new ByteRange[offsets.Count];
-        for (int i = 0; i < ranges.Length; i++)
+        long[] values = ArrayPool<long>.Shared.Rent(RangeChunk);
+        byte[] scratch = ArrayPool<byte>.Shared.Rent(RangeChunk * 4);
+        try
         {
-            if (!reader.TryReadInteger(offsets, i, out long offset) || !reader.TryReadInteger(counts, i, out long length))
+            long[] starts = new long[ranges.Length];
+            for (int first = 0; first < ranges.Length; first += RangeChunk)
             {
-                throw new CorruptRawFileException("The strips or tiles of the raw image cannot be read");
-            }
+                int n = Math.Min(RangeChunk, ranges.Length - first);
+                if (!reader.TryReadIntegers(offsets, first, values.AsSpan(0, n), scratch))
+                {
+                    throw new CorruptRawFileException("The strips or tiles of the raw image cannot be read");
+                }
 
-            if (offset < 0 || length < 0 || offset > fileLength || length > fileLength - offset)
-            {
-                throw new CorruptRawFileException("The raw data extends beyond the end of the file (the file is truncated)", offset);
-            }
+                values.AsSpan(0, n).CopyTo(starts.AsSpan(first));
+                if (!reader.TryReadIntegers(counts, first, values.AsSpan(0, n), scratch))
+                {
+                    throw new CorruptRawFileException("The strips or tiles of the raw image cannot be read");
+                }
 
-            ranges[i] = new ByteRange(offset, length);
+                for (int i = 0; i < n; i++)
+                {
+                    long offset = starts[first + i], length = values[i];
+                    if (offset < 0 || length < 0 || offset > fileLength || length > fileLength - offset)
+                    {
+                        throw new CorruptRawFileException("The raw data extends beyond the end of the file (the file is truncated)", offset);
+                    }
+
+                    ranges[first + i] = new ByteRange(offset, length);
+                }
+            }
+        }
+        finally
+        {
+            ArrayPool<long>.Shared.Return(values);
+            ArrayPool<byte>.Shared.Return(scratch);
         }
 
         return ranges;
@@ -486,14 +523,14 @@ internal static class DngStructureReader
         return false;
     }
 
-    private static int? ReadWhiteLevel(TiffReader reader, Ifd raw, int bits)
+    private static int? ReadWhiteLevel(TiffReader reader, Ifd raw, int outputBits)
     {
-        if (raw.TryGet(WhiteLevelTag, out IfdEntry entry) && reader.TryReadInteger(entry, 0, out long value) && value is > 0 and <= ushort.MaxValue)
+        if (raw.TryGet(WhiteLevelTag, out IfdEntry entry) && reader.TryReadInteger(entry, 0, out long value) && value > 0 && value <= (1L << Math.Min(outputBits, 16)) - 1)
         {
             return (int)value;
         }
 
-        return (int)Math.Min((1L << bits) - 1, int.MaxValue);
+        return (int)Math.Min((1L << outputBits) - 1, int.MaxValue);
     }
 
     // AsShotNeutral holds, for each colour plane, the coordinate of the neutral colour (1 for the plane that is the reference); the multipliers are their inverses.

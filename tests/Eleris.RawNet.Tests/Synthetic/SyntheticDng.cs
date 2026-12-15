@@ -107,6 +107,9 @@ internal sealed record SyntheticDngOptions
     /// <summary>A JPEG preview stored in the first directory (as most cameras do when the raw image is in a sub-directory); null for the uncompressed RGB thumbnail instead.</summary>
     public byte[]? MainPreviewJpeg { get; init; }
 
+    /// <summary>True to list every sub-directory twice, and the first directory itself, in the SubIFDs tag.</summary>
+    public bool DuplicateSubIfdOffsets { get; init; }
+
     /// <summary>Tags added to the directory of the raw image (to test a variant); may replace nothing that is already there.</summary>
     public Action<IfdBuilder>? ExtraRawTags { get; init; }
 
@@ -211,7 +214,7 @@ internal static class SyntheticDng
         byte[][] data = options.RawData ?? Pack(options.Samples ?? DefaultSamples(options.Width, options.Height, options.Bits), options.Width, options.Height, options.Bits, big, tileWidth, tileHeight, options.Tiled);
         byte[] thumbnail = new byte[8 * 6 * 3];
 
-        uint exifIfd = 0, previewIfd = 0, rawIfd = 0, thumbnailOffset = 0, previewOffset = 0, mainPreviewOffset = 0;
+        uint mainIfdOffset = 0, exifIfd = 0, previewIfd = 0, rawIfd = 0, thumbnailOffset = 0, previewOffset = 0, mainPreviewOffset = 0;
         uint[] dataOffsets = new uint[data.Length];
 
         IfdBuilder exif = new(big);
@@ -388,11 +391,20 @@ internal static class SyntheticDng
 
         if (subs.Count > 0)
         {
-            main.LazyLongs(330, subs.Count, () => [.. subs.Select(s => s.Directory == preview ? previewIfd : rawIfd)]);
+            uint[] Offsets() => [.. subs.Select(s => s.Directory == preview ? previewIfd : rawIfd)];
+            if (options.DuplicateSubIfdOffsets)
+            {
+                main.LazyLongs(330, (subs.Count * 2) + 1, () => [.. Offsets(), mainIfdOffset, .. Offsets()]);
+            }
+            else
+            {
+                main.LazyLongs(330, subs.Count, Offsets);
+            }
         }
 
         long position = 8;
         long mainIfd = position;
+        mainIfdOffset = (uint)mainIfd;
         position += main.Size;
         foreach ((IfdBuilder directory, Action<uint> place) in subs)
         {

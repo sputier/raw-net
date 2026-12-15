@@ -67,7 +67,8 @@ public sealed record RawMetadata
     /// The part of the raw image that holds the picture, in pixels of the raw image (the rest being the margins of the sensor).
     /// For a NEF, the area the camera recorded in its MakerNote (for a Nikon Z 6 in full-frame mode). For a DNG, the default crop
     /// (DefaultCropOrigin and DefaultCropSize, which the file counts from the top-left corner of its ActiveArea) when it is made of
-    /// whole pixels and fits in the image, else the ActiveArea tag of the file. When the file records none, or an area that does
+    /// whole pixels and fits in the image, else the ActiveArea tag of the file: it is the crop placed in the image, so the masked
+    /// pixels and the margins of the sensor lie outside it. When the file records none, or an area that does
     /// not fit in the image, it is the whole image.
     /// </summary>
     public required RawRectangle ActiveArea { get; init; }

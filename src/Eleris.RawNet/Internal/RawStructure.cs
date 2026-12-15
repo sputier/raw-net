@@ -73,7 +73,7 @@ internal sealed class RawStructureReader : IRawStructureReader
         {
             Ifd main = reader.ReadIfd(firstDirectory);
             return main.TryGet(DngVersionTag, out _)
-                ? DngStructureReader.Read(source, reader, main)
+                ? DngStructureReader.Read(source, reader, main, firstDirectory)
                 : Nef.Read(source, reader, main);
         }
 

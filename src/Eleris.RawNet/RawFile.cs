@@ -19,6 +19,7 @@ public sealed class RawFile : IDisposable, IAsyncDisposable
     private readonly ByteSource _source;
     private readonly RawStructure _structure;
     private int _disposed;
+    private bool _rangesChecked;
 
     private RawFile(ByteSource source, RawStructure structure)
     {
@@ -88,7 +89,7 @@ public sealed class RawFile : IDisposable, IAsyncDisposable
     /// <exception cref="CorruptRawFileException">The strips or tiles of the raw image are too short for the image.</exception>
     /// <exception cref="ObjectDisposedException">The file is disposed.</exception>
     /// <exception cref="OperationCanceledException">The decoding was cancelled.</exception>
-    /// <remarks>For a DNG, the linearization table of the file is applied to the samples (a stored value beyond the end of the table takes its last entry), so that the black and white levels are in the units of the samples returned. The OpcodeLists of the file (such as lens shading maps) are not applied, and nothing else is: no black level subtraction, no scaling, no white balance. The array of a full-frame image is tens of megabytes; to decode many images, use <see cref="Decode(Span{ushort}, CancellationToken)"/> with a buffer you reuse.</remarks>
+    /// <remarks>For a DNG, the linearization table of the file is applied to the samples (a stored value beyond the end of the table takes its last entry), so that the black and white levels are in the units of the samples returned. The OpcodeLists of the file (such as lens shading maps) are not applied, and nothing else is: no black level subtraction, no scaling, no white balance. The whole raw image is returned, margins included: <see cref="RawMetadata.ActiveArea"/> tells which part holds the picture (for a DNG, the default crop placed in the image; the masked and margin pixels lie outside it). The array of a full-frame image is tens of megabytes; to decode many images, use <see cref="Decode(Span{ushort}, CancellationToken)"/> with a buffer you reuse.</remarks>
     public RawImage Decode(CancellationToken cancellationToken = default)
     {
         PrepareDecode();
@@ -108,7 +109,7 @@ public sealed class RawFile : IDisposable, IAsyncDisposable
     /// <exception cref="CorruptRawFileException">The strips or tiles of the raw image are too short for the image.</exception>
     /// <exception cref="ObjectDisposedException">The file is disposed.</exception>
     /// <exception cref="OperationCanceledException">The decoding was cancelled.</exception>
-    /// <remarks>When the decoding fails, <paramref name="destination"/> may be partly written. Disposing the file during a decoding is not supported.</remarks>
+    /// <remarks>The whole raw image is written, margins included (see <see cref="RawMetadata.ActiveArea"/>; for a DNG, the linearization table is applied as for <see cref="Decode(CancellationToken)"/>). When the decoding fails, <paramref name="destination"/> may be partly written. Disposing the file during a decoding is not supported.</remarks>
     public int Decode(Span<ushort> destination, CancellationToken cancellationToken = default)
     {
         PrepareDecode();
@@ -218,7 +219,13 @@ public sealed class RawFile : IDisposable, IAsyncDisposable
                 throw new UnsupportedCompressionException(metadata.CompressionCode, metadata.Compression == RawCompression.Jpeg ? "Lossless JPEG, not decoded yet" : null);
             }
 
-            DngUncompressedDecoder.Check(_structure);
+            // The strips or tiles are checked once: the structure does not change.
+            if (!Volatile.Read(ref _rangesChecked))
+            {
+                DngUncompressedDecoder.Check(_structure);
+                Volatile.Write(ref _rangesChecked, true);
+            }
+
             return;
         }
 

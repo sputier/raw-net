@@ -25,7 +25,7 @@ public sealed class RawImage
     /// <summary>The height in pixels of the mosaic, margins included.</summary>
     public int Height { get; }
 
-    /// <summary>The part of the mosaic that holds the picture, as <see cref="RawMetadata.ActiveArea"/> says.</summary>
+    /// <summary>The part of the mosaic that holds the picture, as <see cref="RawMetadata.ActiveArea"/> says (for a DNG, the default crop placed in the image; the masked and margin pixels lie outside it).</summary>
     public RawRectangle ActiveArea { get; }
 
     /// <summary>The colour filter pattern from the top-left sample of the mosaic.</summary>

@@ -146,6 +146,39 @@ internal sealed class TiffReader(ByteSource source, long origin, bool littleEndi
         return true;
     }
 
+    /// <summary>
+    /// Reads <c>destination.Length</c> consecutive integer values (BYTE, SHORT, LONG or their signed forms) of an entry, from
+    /// <paramref name="start"/>, with one read of the file. <paramref name="scratch"/> must hold at least
+    /// <c>destination.Length</c> times the size of a value. False when the type is not an integer or the values are not all in the entry.
+    /// </summary>
+    public bool TryReadIntegers(in IfdEntry entry, long start, Span<long> destination, Span<byte> scratch)
+    {
+        int size = TiffTypes.Size(entry.Type);
+        if (entry.Type is TiffTypes.Ascii or TiffTypes.Rational or TiffTypes.SignedRational or TiffTypes.Undefined or TiffTypes.Float or TiffTypes.Double
+            || start < 0 || start + destination.Length > entry.Count || scratch.Length < destination.Length * size)
+        {
+            return false;
+        }
+
+        Span<byte> bytes = scratch[..(destination.Length * size)];
+        Source.ReadExactly(entry.ValueOffset + (start * size), bytes);
+        for (int i = 0; i < destination.Length; i++)
+        {
+            ReadOnlySpan<byte> value = bytes.Slice(i * size, size);
+            destination[i] = entry.Type switch
+            {
+                TiffTypes.Byte => value[0],
+                TiffTypes.SignedByte => (sbyte)value[0],
+                TiffTypes.Short => ReadUInt16(value),
+                TiffTypes.SignedShort => (short)ReadUInt16(value),
+                TiffTypes.SignedLong => (int)ReadUInt32(value),
+                _ => ReadUInt32(value),
+            };
+        }
+
+        return true;
+    }
+
     /// <summary>Reads one RATIONAL value as a number; false when the entry is not a rational or the denominator is zero.</summary>
     public bool TryReadRational(in IfdEntry entry, int index, out double value)
     {

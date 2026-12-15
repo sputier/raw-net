@@ -152,6 +152,13 @@ public class DngTests
     }
 
     [Fact]
+    public void A_white_level_larger_than_the_samples_can_hold_is_replaced_by_the_default()
+    {
+        Assert.Equal(4095, Read(new SyntheticDngOptions { WhiteLevel = 4096 }).WhiteLevel);
+        Assert.Equal(4095, Read(new SyntheticDngOptions { WhiteLevel = 4095 }).WhiteLevel);
+    }
+
+    [Fact]
     public void The_image_reports_the_white_level()
     {
         using RawFile raw = RawFile.Open(SyntheticDng.Build(new SyntheticDngOptions { WhiteLevel = 4000 }));
@@ -203,6 +210,58 @@ public class DngTests
 
         Assert.Equal(CfaPattern.Unknown, Read(options).CfaPattern);
         Assert.Equal(SyntheticDng.DefaultSamples(16, 12, 12), Decode(options));
+    }
+
+    [Fact]
+    public void A_staggered_colour_filter_layout_is_not_returned_as_a_rectangular_mosaic()
+    {
+        using RawFile raw = RawFile.Open(SyntheticDng.Build(new SyntheticDngOptions { ExtraRawTags = t => t.Shorts(50711, 2) }));
+
+        Assert.Equal(CfaPattern.Unknown, raw.Metadata.CfaPattern);
+        Assert.Throws<UnsupportedFormatException>(() => raw.Decode());
+        Assert.Equal(CfaPattern.Rggb, Read(new SyntheticDngOptions { ExtraRawTags = t => t.Shorts(50711, 1) }).CfaPattern);
+        Assert.Equal(SyntheticDng.DefaultSamples(16, 12, 12), Decode(new SyntheticDngOptions { ExtraRawTags = t => t.Shorts(50711, 1) }));
+    }
+
+    [Fact]
+    public void Sub_directories_listed_twice_or_pointing_at_the_first_directory_are_read_once()
+    {
+        byte[] jpeg = [0xFF, 0xD8, 1, 2, 0xFF, 0xD9];
+        using RawFile raw = RawFile.Open(SyntheticDng.Build(new SyntheticDngOptions { DuplicateSubIfdOffsets = true, PreviewJpeg = jpeg }));
+
+        Assert.Single(raw.Previews);
+        Assert.Equal(16, raw.Metadata.ImageWidth);
+        Assert.Equal(SyntheticDng.DefaultSamples(16, 12, 12), raw.Decode().Mosaic.ToArray());
+    }
+
+    [Fact]
+    public void The_pattern_and_the_black_level_count_from_the_active_area_corner_and_not_from_the_default_crop()
+    {
+        var options = new SyntheticDngOptions
+        {
+            ActiveArea = [1, 3, 11, 15],
+            DefaultCropOrigin = [(1, 1), (2, 1)],
+            DefaultCropSize = [(6, 1), (4, 1)],
+            BlackLevelRepeat = [2, 2],
+            BlackLevel = [10, 20, 30, 40],
+        };
+
+        RawMetadata m = Read(options);
+
+        Assert.Equal(new RawRectangle(4, 3, 6, 4), m.ActiveArea);
+        Assert.Equal(CfaPattern.Bggr, m.CfaPattern);
+        Assert.Equal(new RawBlackLevel(40, 30, 20, 10), m.BlackLevel);
+    }
+
+    [Fact]
+    public void A_linearization_table_of_one_entry_maps_every_value_to_it()
+    {
+        var options = new SyntheticDngOptions { LinearizationTable = [77] };
+
+        using RawFile raw = RawFile.Open(SyntheticDng.Build(options));
+
+        Assert.All(raw.Decode().Mosaic.ToArray(), s => Assert.Equal(77, s));
+        Assert.Equal(7, raw.Metadata.BitsPerSample);
     }
 
     // ---------- active area and crop ----------
@@ -678,6 +737,35 @@ public class DngTests
         Assert.True(error is RawException, error?.GetType().Name);
         Assert.True(allocated < 100_000, $"{allocated} bytes allocated");
         Assert.True(Record.Exception(() => raw.Decode(small)) is RawException or ArgumentException);
+    }
+
+    private sealed class CountingSource(byte[] data) : ByteSource
+    {
+        public int Reads { get; private set; }
+
+        public override long Length => data.Length;
+
+        public override void ReadExactly(long offset, Span<byte> destination)
+        {
+            Reads++;
+            data.AsSpan(checked((int)offset), destination.Length).CopyTo(destination);
+        }
+    }
+
+    [Fact]
+    public void A_million_strips_are_listed_with_a_few_reads_of_the_file()
+    {
+        const int rows = 1 << 20;
+        byte[][] strips = [.. Enumerable.Range(0, rows).Select(_ => new byte[1])];
+        byte[] file = SyntheticDng.Build(new SyntheticDngOptions { Width = 1, Height = rows, Bits = 8, RowsPerStrip = 1, RawData = strips, PreviewJpeg = null });
+        var source = new CountingSource(file);
+
+        var watch = System.Diagnostics.Stopwatch.StartNew();
+        RawStructure structure = new RawStructureReader().Read(source);
+
+        Assert.Equal(rows, structure.RawStrips.Count);
+        Assert.True(source.Reads < 500, $"{source.Reads} reads");
+        Assert.True(watch.Elapsed < TimeSpan.FromSeconds(10), $"{watch.Elapsed.TotalSeconds:F1} s");
     }
 
     [Fact]
