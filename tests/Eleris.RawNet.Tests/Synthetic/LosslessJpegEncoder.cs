@@ -33,6 +33,12 @@ internal sealed class LosslessJpegOptions
 
     /// <summary>Writes application data and a comment before the frame, and a repeated FF before the markers.</summary>
     public bool Padding { get; init; }
+
+    /// <summary>Writes 16 extra bits after a difference of category 16, as some camera files do (the standard writes none).</summary>
+    public bool SixteenBitExtra { get; init; }
+
+    /// <summary>Writes one more byte after the entropy-coded data of each scan, as some camera files do.</summary>
+    public bool ExtraByte { get; init; }
 }
 
 /// <summary>
@@ -170,10 +176,18 @@ internal static class LosslessJpegEncoder
                 {
                     bits.Put(difference > 0 ? difference : difference + (1 << category) - 1, category);
                 }
+                else if (category == 16 && options.SixteenBitExtra)
+                {
+                    bits.Put(0x5A5A, 16);
+                }
             }
         }
 
         bits.Flush();
+        if (options.ExtraByte)
+        {
+            output.Byte(0x55);
+        }
     }
 
     /// <summary>Number of codes of each length 1 to 16, and the symbols (0 to 16 in order) are assigned by increasing length.</summary>

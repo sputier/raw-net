@@ -23,22 +23,9 @@ internal static class DngUncompressedDecoder
     public static void Check(RawStructure structure)
     {
         RawMetadata metadata = structure.Metadata;
-        if ((long)metadata.ImageWidth * metadata.ImageHeight > Array.MaxLength)
-        {
-            throw new UnsupportedFormatException("The raw image has more samples than an array can hold.");
-        }
-
         RawDataLayout layout = structure.Layout;
-        if (layout.Width <= 0 || layout.Height <= 0)
-        {
-            throw new CorruptRawFileException("The strips or tiles of the raw image have no size");
-        }
-
-        long across = Across(metadata.ImageWidth, layout), down = Down(metadata.ImageHeight, layout);
-        if (structure.RawStrips.Count != across * down)
-        {
-            throw new CorruptRawFileException("The strips or tiles of the raw image do not match its size");
-        }
+        CheckLayout(structure, out int acrossTiles);
+        long across = acrossTiles;
 
         long rowBytes = UncompressedDecoder.RowBytes(layout.Width, structure.StoredBitsPerSample);
         for (int i = 0; i < structure.RawStrips.Count; i++)
@@ -50,6 +37,34 @@ internal static class DngUncompressedDecoder
             }
         }
 
+        CheckOverlap(structure);
+    }
+
+    /// <summary>Checks that the image fits an array and that the strips or tiles are as many as its size says; gives the number of tiles across.</summary>
+    internal static void CheckLayout(RawStructure structure, out int across)
+    {
+        RawMetadata metadata = structure.Metadata;
+        if ((long)metadata.ImageWidth * metadata.ImageHeight > Array.MaxLength)
+        {
+            throw new UnsupportedFormatException("The raw image has more samples than an array can hold.");
+        }
+
+        RawDataLayout layout = structure.Layout;
+        if (layout.Width <= 0 || layout.Height <= 0)
+        {
+            throw new CorruptRawFileException("The strips or tiles of the raw image have no size");
+        }
+
+        across = Across(metadata.ImageWidth, layout);
+        if (structure.RawStrips.Count != (long)across * Down(metadata.ImageHeight, layout))
+        {
+            throw new CorruptRawFileException("The strips or tiles of the raw image do not match its size");
+        }
+    }
+
+    /// <summary>The strips or tiles must not overlap, so that the bytes they hold are distinct bytes of the file.</summary>
+    internal static void CheckOverlap(RawStructure structure)
+    {
         ByteRange[] sorted = [.. structure.RawStrips];
         Array.Sort(sorted, static (a, b) => a.Offset.CompareTo(b.Offset));
         long end = 0;
@@ -141,7 +156,7 @@ internal static class DngUncompressedDecoder
         }
     }
 
-    private static int Across(int width, RawDataLayout layout) => (int)(((long)width + layout.Width - 1) / layout.Width);
+    internal static int Across(int width, RawDataLayout layout) => (int)(((long)width + layout.Width - 1) / layout.Width);
 
     private static int Down(int height, RawDataLayout layout) => (int)(((long)height + layout.Height - 1) / layout.Height);
 }

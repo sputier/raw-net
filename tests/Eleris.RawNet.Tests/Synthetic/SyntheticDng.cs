@@ -49,6 +49,15 @@ internal sealed record SyntheticDngOptions
     /// <summary>The stored samples, row after row; by default <see cref="SyntheticDng.DefaultSamples"/>.</summary>
     public ushort[]? Samples { get; init; }
 
+    /// <summary>With compression 7 and no <see cref="RawData"/>: the components of the lossless JPEG frame of each strip or tile, whose width is the one of the strip or tile divided by it.</summary>
+    public int JpegComponents { get; init; } = 1;
+
+    /// <summary>With compression 7: the precision of the JPEG frames; by default the bits of the samples.</summary>
+    public int? JpegPrecision { get; init; }
+
+    /// <summary>With compression 7: how the strips and tiles are encoded.</summary>
+    public LosslessJpegOptions? JpegOptions { get; init; }
+
     /// <summary>The bytes of the strips or tiles, replacing the packed samples (to test a damaged or a compressed image).</summary>
     public byte[][]? RawData { get; init; }
 
@@ -162,6 +171,32 @@ internal static class SyntheticDng
         return tiles;
     }
 
+    /// <summary>Encodes each strip or tile as a lossless JPEG stream; what lies outside the image in an edge tile is the largest sample, so that a decoder that does not crop shows.</summary>
+    public static byte[][] EncodeJpeg(ushort[] samples, SyntheticDngOptions options, int tileWidth, int tileHeight)
+    {
+        int width = options.Width, height = options.Height;
+        int across = (width + tileWidth - 1) / tileWidth, down = (height + tileHeight - 1) / tileHeight;
+        var streams = new byte[across * down][];
+        for (int t = 0; t < streams.Length; t++)
+        {
+            int x0 = t % across * tileWidth, y0 = t / across * tileHeight;
+            int rows = options.Tiled ? tileHeight : Math.Min(tileHeight, height - y0);
+            ushort[] tile = new ushort[tileWidth * rows];
+            Array.Fill(tile, (ushort)((1 << options.Bits) - 1));
+            for (int r = 0; r < rows && y0 + r < height; r++)
+            {
+                for (int c = 0; c < tileWidth && x0 + c < width; c++)
+                {
+                    tile[(r * tileWidth) + c] = samples[((y0 + r) * width) + x0 + c];
+                }
+            }
+
+            streams[t] = LosslessJpegEncoder.Encode(tile, tileWidth / options.JpegComponents, rows, options.JpegComponents, options.JpegPrecision ?? options.Bits, options.JpegOptions);
+        }
+
+        return streams;
+    }
+
     private static void PackRow(ushort[] row, int bits, bool bigEndian, Span<byte> destination)
     {
         switch (bits)
@@ -211,7 +246,9 @@ internal static class SyntheticDng
         bool big = options.BigEndian;
         int tileWidth = options.Tiled ? options.TileWidth : options.Width;
         int tileHeight = options.Tiled ? options.TileHeight : Math.Min(options.RowsPerStrip, options.Height);
-        byte[][] data = options.RawData ?? Pack(options.Samples ?? DefaultSamples(options.Width, options.Height, options.Bits), options.Width, options.Height, options.Bits, big, tileWidth, tileHeight, options.Tiled);
+        byte[][] data = options.RawData ?? (options.Compression == 7
+            ? EncodeJpeg(options.Samples ?? DefaultSamples(options.Width, options.Height, options.Bits), options, tileWidth, tileHeight)
+            : Pack(options.Samples ?? DefaultSamples(options.Width, options.Height, options.Bits), options.Width, options.Height, options.Bits, big, tileWidth, tileHeight, options.Tiled));
         byte[] thumbnail = new byte[8 * 6 * 3];
 
         uint mainIfdOffset = 0, exifIfd = 0, previewIfd = 0, rawIfd = 0, thumbnailOffset = 0, previewOffset = 0, mainPreviewOffset = 0;

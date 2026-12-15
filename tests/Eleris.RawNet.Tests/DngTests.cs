@@ -617,7 +617,6 @@ public class DngTests
     // ---------- what is not decoded ----------
 
     [Theory]
-    [InlineData(7, RawCompression.Jpeg)]
     [InlineData(8, RawCompression.Unknown)]
     [InlineData(34892, RawCompression.Unknown)]
     public void A_compressed_DNG_opens_with_its_metadata_and_decoding_names_the_compression(int code, RawCompression expected)

@@ -1,7 +1,7 @@
 # Eleris.RawNet
 
 A pure managed .NET library to read the raw files of digital cameras. The supported formats are the **Nikon NEF** of the
-Z 6 and the **Adobe DNG** (uncompressed samples for now): metadata without decoding any pixel, the embedded JPEG preview, and the raw sensor mosaic with what is needed to process
+Z 6 and the **Adobe DNG** (uncompressed and lossless JPEG samples): metadata without decoding any pixel, the embedded JPEG preview, and the raw sensor mosaic with what is needed to process
 it (colour filter pattern, active area, black level, as-shot white balance). The sister library of
 [Eleris.FitsNet](https://github.com/sputier/fits-net) and [Eleris.TiffNet](https://github.com/sputier/tiff-net).
 
@@ -47,7 +47,7 @@ if (file.Previews.Count > 0)
 }
 ```
 
-The raw image is decoded to its mosaic of 16-bit samples, unscaled (uncompressed, and the lossless Nikon compression of 12 and 14 bit images of a NEF; uncompressed 8 to 16 bit mosaics of a DNG):
+The raw image is decoded to its mosaic of 16-bit samples, unscaled (uncompressed, and the lossless Nikon compression of 12 and 14 bit images of a NEF; uncompressed and lossless JPEG 8 to 16 bit mosaics of a DNG):
 
 ```csharp
 RawImage image = file.Decode();                              // image.Mosaic, Width, Height, ActiveArea, CfaPattern
@@ -60,7 +60,7 @@ The black level, the white level (a DNG only) and the as-shot white balance are 
 ## What is supported
 
 - **Nikon Z 6 NEF**: metadata, the embedded JPEG previews, the raw mosaic when it is uncompressed or lossless-compressed (12 and 14 bits), the black level (red, green, green, blue pattern, 14 bits) and the as-shot white balance of the plain record. Checked on 570 real files of a Z 6 (all of them lossless-compressed, 14 bits); the uncompressed and 12 bit paths are checked with synthetic files only.
-- **Adobe DNG** (any maker): metadata (from the Exif directory or from the first directory), the JPEG previews, and the raw mosaic when it is uncompressed, of 8 to 16 bits, in strips or tiles. The black level (a single value or a 2 x 2 pattern, none when it varies by column or row), the white level (the tag, or its default), the as-shot white balance (inverse of `AsShotNeutral`), the active area (the default crop when it fits, else `ActiveArea`) and the colour filter pattern (a 2 x 2 pattern is named, any other, such as a 6 x 6 one, is `CfaPattern.Unknown` and still decodes) are reported from the top-left pixel of the raw image. When the file has a `LinearizationTable`, `Decode` applies it (it is the first step of the processing model of the specification, and the black and white levels are in its units; a stored value beyond the end of the table takes the last entry), so `BitsPerSample` is then the size of the linearized samples. The `OpcodeList`s (lens shading maps, bad pixel maps...) are not applied. Checked on the public raw.pixls.us collection: every uncompressed mosaic of 8 to 16 bits decodes. **Not yet**: lossless JPEG samples (`Decode` throws `UnsupportedCompressionException`), lossy and deflate compressions, and the LinearRaw, multi-sample and floating point images (`UnsupportedFormatException`); these files still open and give their metadata and previews.
+- **Adobe DNG** (any maker): metadata (from the Exif directory or from the first directory), the JPEG previews, and the raw mosaic when it is uncompressed or lossless JPEG (compression 7, ITU-T T.81 process 14), of 8 to 16 bits, in strips or tiles (the frame of a JPEG stream may be shaped otherwise than its tile, with 2 or 4 components per pixel: only the number of samples must match). The black level (a single value or a 2 x 2 pattern, none when it varies by column or row), the white level (the tag, or its default), the as-shot white balance (inverse of `AsShotNeutral`), the active area (the default crop when it fits, else `ActiveArea`) and the colour filter pattern (a 2 x 2 pattern is named, any other, such as a 6 x 6 one, is `CfaPattern.Unknown` and still decodes) are reported from the top-left pixel of the raw image. When the file has a `LinearizationTable`, `Decode` applies it (it is the first step of the processing model of the specification, and the black and white levels are in its units; a stored value beyond the end of the table takes the last entry), so `BitsPerSample` is then the size of the linearized samples. The `OpcodeList`s (lens shading maps, bad pixel maps...) are not applied. Checked on the public raw.pixls.us collection: every uncompressed or lossless JPEG mosaic of 8 to 16 bits decodes (49 of the 59 files). **Not decoded**: the lossy compressions (JPEG that is not lossless, the lossy DNG, deflate; `Decode` throws `UnsupportedCompressionException`), and the LinearRaw, multi-sample and floating point images (`UnsupportedFormatException`); these files still open and give their metadata and previews.
 - **Not yet**: the lossy compression, the white level of a NEF, the white balance of the scrambled record, other bodies and other makers. Each has an [issue](https://github.com/sputier/raw-net/issues); a file that needs one of them fails with a typed `RawException`, or gives a null value, never a wrong one.
 
 ## Build and test

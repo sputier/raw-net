@@ -514,4 +514,43 @@ public class LosslessJpegTests
 
         Assert.True(survived < 4000);
     }
+
+    private static ushort[] Jumps(int count) => [.. Enumerable.Range(0, count).Select(i => (ushort)((i * 7 % 5 == 0) ? 32768 : (i % 3 == 0 ? 0 : i * 11 % 40000)))];
+
+    [Theory]
+    [InlineData(1, 1)]
+    [InlineData(2, 6)]
+    public void A_difference_of_category_16_has_no_extra_bits_as_the_standard_says(int components, int predictor)
+    {
+        ushort[] samples = Jumps(24 * 16 * components);
+        byte[] stream = LosslessJpegEncoder.Encode(samples, 24, 16, components, 16, new LosslessJpegOptions { Predictor = predictor });
+
+        Assert.Equal(samples, Decode(stream, 24, 16, components));
+    }
+
+    [Theory]
+    [InlineData(1, 1)]
+    [InlineData(2, 1)]
+    [InlineData(3, 4)]
+    public void A_stream_that_writes_16_bits_after_a_difference_of_category_16_is_decoded_too(int components, int predictor)
+    {
+        // Seen in camera files: the standard has no extra bits for category 16, some encoders write 16.
+        ushort[] samples = Jumps(24 * 16 * components);
+        byte[] stream = LosslessJpegEncoder.Encode(samples, 24, 16, components, 16, new LosslessJpegOptions { Predictor = predictor, SixteenBitExtra = true });
+
+        Assert.Equal(samples, Decode(stream, 24, 16, components));
+    }
+
+    [Fact]
+    public void One_more_byte_after_the_data_of_a_scan_is_tolerated_but_not_two()
+    {
+        ushort[] samples = Samples(24 * 16 * 2, 12, 2, 300);
+        byte[] stream = LosslessJpegEncoder.Encode(samples, 24, 16, 2, 12, new LosslessJpegOptions { ExtraByte = true });
+
+        Assert.Equal(samples, Decode(stream, 24, 16, 2));
+        Assert.Equal(samples, Decode(LosslessJpegEncoder.Encode(samples, 24, 16, 2, 12, new LosslessJpegOptions { ExtraByte = true, SeparateScans = true }), 24, 16, 2));
+
+        byte[] two = [.. stream[..^2], 0x66, .. stream[^2..]];
+        Assert.Throws<CorruptRawFileException>(() => Decode(two, 24, 16, 2));
+    }
 }

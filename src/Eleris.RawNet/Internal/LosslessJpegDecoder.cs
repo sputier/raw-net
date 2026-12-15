@@ -103,6 +103,24 @@ internal static class LosslessJpegDecoder
     /// </summary>
     public static long Decode(ByteSource source, long offset, long length, Span<ushort> destination, CancellationToken cancellationToken)
     {
+        bool sawCategory16 = false;
+        try
+        {
+            return Decode(source, offset, length, destination, sixteenBitExtra: false, ref sawCategory16, cancellationToken);
+        }
+        catch (CorruptRawFileException) when (sawCategory16)
+        {
+            // Observed on camera files: some encoders write the 16 bits of a difference of category 16, which the standard
+            // gives no bits. Such a stream is not decodable as the standard says (a code that does not exist, or a misaligned end),
+            // so it is decoded again the other way before it is refused (only when a category 16 difference was met, so that other
+            // damage costs no second pass). A stream written with the extra bits can in principle be misread as the standard says
+            // without any error, there being no checksum to tell.
+            return Decode(source, offset, length, destination, sixteenBitExtra: true, ref sawCategory16, cancellationToken);
+        }
+    }
+
+    private static long Decode(ByteSource source, long offset, long length, Span<ushort> destination, bool sixteenBitExtra, ref bool sawCategory16, CancellationToken cancellationToken)
+    {
         CheckRange(source, offset, length);
         byte[] buffer = ArrayPool<byte>.Shared.Rent(BufferBytes);
         ushort[] fast = ArrayPool<ushort>.Shared.Rent(TableCount * FastSize);
@@ -143,8 +161,8 @@ internal static class LosslessJpegDecoder
                             throw Unexpected(marker, "before the frame header");
                         }
 
-                        DecodeScan(ref reader, in tables, frame, ids, restart, ref decoded, destination, cancellationToken);
-                        reader.EndEntropy();
+                        DecodeScan(ref reader, in tables, frame, ids, restart, ref decoded, destination, sixteenBitExtra, ref sawCategory16, cancellationToken);
+                        reader.EndEntropy(allowExtraByte: true);
                         break;
                     case Eoi:
                         if (!haveFrame || decoded != (1 << frame.Components) - 1)
@@ -333,7 +351,7 @@ internal static class LosslessJpegDecoder
         }
     }
 
-    private static void DecodeScan(ref Reader reader, in HuffmanTables tables, LosslessJpegFrame frame, uint ids, int restartInterval, ref int decoded, Span<ushort> destination, CancellationToken cancellationToken)
+    private static void DecodeScan(ref Reader reader, in HuffmanTables tables, LosslessJpegFrame frame, uint ids, int restartInterval, ref int decoded, Span<ushort> destination, bool sixteenBitExtra, ref bool sawCategory16, CancellationToken cancellationToken)
     {
         ReadOnlySpan<byte> header = reader.ReadSegment();
         int count = header.Length > 0 ? header[0] : 0;
@@ -415,7 +433,7 @@ internal static class LosslessJpegDecoder
                     for (int j = 0; j < count; j++)
                     {
                         int at = (pixel * components) + component[j];
-                        int difference = ReadDifference(ref reader, in tables, table[j]);
+                        int difference = ReadDifference(ref reader, in tables, table[j], sixteenBitExtra, ref sawCategory16);
                         int prediction = mode switch
                         {
                             0 => initial,
@@ -457,7 +475,7 @@ internal static class LosslessJpegDecoder
     };
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private static int ReadDifference(ref Reader reader, in HuffmanTables tables, int table)
+    private static int ReadDifference(ref Reader reader, in HuffmanTables tables, int table, bool sixteenBitExtra, ref bool sawCategory16)
     {
         reader.Ensure();
         uint peek = reader.Peek16();
@@ -483,6 +501,13 @@ internal static class LosslessJpegDecoder
         {
             if (symbol == 16)
             {
+                sawCategory16 = true;
+                if (sixteenBitExtra)
+                {
+                    reader.Ensure();
+                    reader.Skip(16);
+                }
+
                 return 32768;
             }
 
@@ -674,14 +699,15 @@ internal static class LosslessJpegDecoder
         public void Skip(int count) => _held -= count;
 
         /// <summary>Ends the entropy-coded segment: the data must not have used a bit past it, and the bits left are the padding of the last byte.</summary>
-        public void EndEntropy()
+        public void EndEntropy(bool allowExtraByte = false)
         {
             if (_held < _phantom)
             {
                 throw new CorruptRawFileException("The JPEG entropy-coded data ends too early", null);
             }
 
-            if (_held - _phantom >= 8)
+            // The bits left are the padding of the last byte; at the end of a scan one more byte is tolerated (seen in camera files).
+            if (_held - _phantom >= (allowExtraByte ? 16 : 8))
             {
                 throw new CorruptRawFileException("The JPEG entropy-coded data holds more bytes than the image needs", null);
             }
