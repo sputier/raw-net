@@ -140,12 +140,12 @@ public class PreviewTests
             new(100, 10),
         };
 
-        Eleris.RawNet.Internal.ByteRange[] sorted = Eleris.RawNet.Internal.NefStructureReader.LargestFirst(ranges);
+        Eleris.RawNet.Internal.ByteRange[] sorted = Eleris.RawNet.Internal.TiffValues.LargestFirst(ranges);
 
         Assert.Equal(
             [new Eleris.RawNet.Internal.ByteRange(100, 30), new(300, 30), new(100, 10), new(500, 10)],
             sorted);
-        Assert.Empty(Eleris.RawNet.Internal.NefStructureReader.LargestFirst([]));
+        Assert.Empty(Eleris.RawNet.Internal.TiffValues.LargestFirst([]));
     }
 
     [Theory]

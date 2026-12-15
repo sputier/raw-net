@@ -178,6 +178,19 @@ internal sealed class TiffReader(ByteSource source, long origin, bool littleEndi
         return true;
     }
 
+    /// <summary>Reads one numeric value (an integer type or a RATIONAL) as a number; false for any other type or a zero denominator.</summary>
+    public bool TryReadNumber(in IfdEntry entry, int index, out double value)
+    {
+        if (entry.Type is TiffTypes.Rational or TiffTypes.SignedRational)
+        {
+            return TryReadRational(entry, index, out value);
+        }
+
+        bool ok = TryReadInteger(entry, index, out long integer);
+        value = integer;
+        return ok;
+    }
+
     /// <summary>Reads an ASCII value (at most 256 characters, up to the first NUL), or null when the entry is not text.</summary>
     public string? ReadText(in IfdEntry entry)
     {

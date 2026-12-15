@@ -5,6 +5,25 @@ change between minor versions.
 
 ## Unreleased
 
+### Added
+
+- Reading Adobe DNG files (part of #27): structure, metadata, previews and the decoding of uncompressed mosaics.
+  `RawFile.Open` recognises a DNG by its `DNGVersion` tag (also when it was converted from a NEF) and reports the media type
+  `RawMediaTypes.AdobeDng`. The metadata comes from the Exif directory or from the first directory; the raw image is the full
+  size image of the first directory or of a sub-directory; the JPEG previews of both are listed.
+- Decoding of uncompressed 8 to 16 bit colour filter mosaics of a DNG, in strips or tiles, with the `LinearizationTable` applied
+  (the `OpcodeList`s are not). Lossless JPEG samples (`RawCompression.Jpeg`) open with their metadata and `Decode` throws
+  `UnsupportedCompressionException`; LinearRaw, multi-sample and floating point images throw `UnsupportedFormatException`.
+- `RawMetadata.WhiteLevel` and `RawImage.WhiteLevel` (the `WhiteLevel` tag of a DNG or its default; null for a NEF),
+  `RawWhiteBalanceSource.DngAsShotNeutral`, `RawCompression.Jpeg` and `RawMediaTypes.AdobeDng`.
+- For a DNG, the black level (1 x 1 or 2 x 2 pattern), the as-shot white balance, the colour filter pattern (through
+  `CFAPlaneColor`) and the active area (default crop, else `ActiveArea`) are reported from the top-left pixel of the raw
+  image, whereas the specification counts the pattern and the black level from the corner of the `ActiveArea`.
+
+### Changed
+
+- The doc of `RawMetadata.ActiveArea` no longer speaks of Nikon only.
+
 ## 0.1.0
 
 The first release.

@@ -64,22 +64,30 @@ public sealed record RawMetadata
     public required int ImageHeight { get; init; }
 
     /// <summary>
-    /// The crop area the camera recorded in the file, inside the raw image: for a Nikon Z 6 in full-frame mode, the part of the
-    /// raw image that holds the picture, the rest being the margins of the sensor. When the file records none, or an area that does
+    /// The part of the raw image that holds the picture, in pixels of the raw image (the rest being the margins of the sensor).
+    /// For a NEF, the area the camera recorded in its MakerNote (for a Nikon Z 6 in full-frame mode). For a DNG, the default crop
+    /// (DefaultCropOrigin and DefaultCropSize, which the file counts from the top-left corner of its ActiveArea) when it is made of
+    /// whole pixels and fits in the image, else the ActiveArea tag of the file. When the file records none, or an area that does
     /// not fit in the image, it is the whole image.
     /// </summary>
     public required RawRectangle ActiveArea { get; init; }
 
-    /// <summary>The black level the camera recorded for the four photosites of the colour filter pattern, or null when the file holds none, or holds one that does not fit the samples of the image. It is only read for a red, green, green, blue pattern and 14 bit samples, the layout checked on camera files: for any other the order of the four values and their scale are not established.</summary>
+    /// <summary>The black level the camera recorded for the four photosites of the colour filter pattern, or null when the file holds none, or holds one that does not fit the samples of the image. For a NEF it is only read for a red, green, green, blue pattern and 14 bit samples, the layout checked on camera files: for any other the order of the four values and their scale are not established. For a DNG it is the BlackLevel tag (a single value, or 2 x 2 values; its default of 0 when the tag is absent), rounded to whole numbers and placed from the top-left pixel of the raw image; it is null when the file holds a level that varies by column or row (BlackLevelDeltaH or BlackLevelDeltaV) or a pattern of another size.</summary>
     public RawBlackLevel? BlackLevel { get; init; }
 
-    /// <summary>The as-shot white balance: the multipliers the camera would apply to the samples of each channel (read from the plain record of the Nikon MakerNote, the record holds them in the order red, blue, green, green), or null when the file holds none or one that is not plausible. The order of the red and blue values of the record is the documented one; it cannot be checked on near-neutral files. The samples are not changed by it.</summary>
+    /// <summary>The as-shot white balance (for a DNG, the inverses of the AsShotNeutral tag): the multipliers the camera would apply to the samples of each channel (read from the plain record of the Nikon MakerNote, the record holds them in the order red, blue, green, green), or null when the file holds none or one that is not plausible. The order of the red and blue values of the record is the documented one; it cannot be checked on near-neutral files. The samples are not changed by it.</summary>
     public RawWhiteBalance? WhiteBalance { get; init; }
 
-    /// <summary>The colour filter pattern from the top-left pixel of the raw image (not of the active area).</summary>
+    /// <summary>
+    /// The saturation level of the samples, in the units of the decoded samples (after the linearization table of a DNG, if any):
+    /// the WhiteLevel tag of a DNG, or its default of <c>2^bits - 1</c> when the file has none. Null for a NEF, which the library does not read it from.
+    /// </summary>
+    public int? WhiteLevel { get; init; }
+
+    /// <summary>The colour filter pattern from the top-left pixel of the raw image (not of the active area). <see cref="Eleris.RawNet.CfaPattern.Unknown"/> when the pattern is not a 2 x 2 one of red, green and blue photosites (a 6 x 6 pattern, for instance), or the image is not a mosaic.</summary>
     public required CfaPattern CfaPattern { get; init; }
 
-    /// <summary>The number of bits of a sample of the raw image.</summary>
+    /// <summary>The number of bits of a sample of the raw image. For a DNG with a linearization table, the number of bits of the linearized samples, which the decoding returns.</summary>
     public required int BitsPerSample { get; init; }
 
     /// <summary>How the samples are stored.</summary>

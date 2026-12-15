@@ -3,7 +3,7 @@ using Eleris.RawNet.Internal;
 namespace Eleris.RawNet;
 
 /// <summary>
-/// An opened raw file. Opening reads only the structure of the file (a few small reads), never its pixels, so
+/// An opened raw file (a Nikon NEF or an Adobe DNG). Opening reads only the structure of the file (a few small reads), never its pixels, so
 /// <see cref="Metadata"/> is available at once. Dispose the file to release what it holds.
 /// </summary>
 /// <remarks>
@@ -14,13 +14,13 @@ public sealed class RawFile : IDisposable, IAsyncDisposable
 {
     // The seam of the structure reader, kept as the interface on purpose (a TIFF library could implement it).
     [System.Diagnostics.CodeAnalysis.SuppressMessage("Performance", "CA1859:Use concrete types when possible for improved performance", Justification = "A seam.")]
-    private static readonly INefStructureReader StructureReader = new NefStructureReader();
+    private static readonly IRawStructureReader StructureReader = new RawStructureReader();
 
     private readonly ByteSource _source;
-    private readonly NefStructure _structure;
+    private readonly RawStructure _structure;
     private int _disposed;
 
-    private RawFile(ByteSource source, NefStructure structure)
+    private RawFile(ByteSource source, RawStructure structure)
     {
         _source = source;
         _structure = structure;
@@ -36,7 +36,7 @@ public sealed class RawFile : IDisposable, IAsyncDisposable
     /// <summary>What the file says about the shot and about its raw image.</summary>
     public RawMetadata Metadata => _structure.Metadata;
 
-    /// <summary>The JPEG previews the library finds in the file (in its sub-directories and in the Nikon MakerNote) that lie entirely inside it, from the largest to the smallest in bytes; empty if there is none.</summary>
+    /// <summary>The JPEG previews the library finds in the file (in its sub-directories and, for a NEF, in the Nikon MakerNote) that lie entirely inside it, from the largest to the smallest in bytes; empty if there is none.</summary>
     public IReadOnlyList<RawPreview> Previews { get; }
 
     /// <summary>Reads the largest JPEG preview of the file.</summary>
@@ -83,19 +83,19 @@ public sealed class RawFile : IDisposable, IAsyncDisposable
     /// <summary>Decodes the raw image into a new array.</summary>
     /// <param name="cancellationToken">Cancels the decoding.</param>
     /// <returns>The mosaic and what describes it.</returns>
-    /// <exception cref="UnsupportedCompressionException">The samples use a compression the library does not decode yet; only uncompressed samples are decoded for now.</exception>
-    /// <exception cref="UnsupportedFormatException">The samples have a size the library does not decode (12 and 14 bits are).</exception>
-    /// <exception cref="CorruptRawFileException">The strips of the raw image are too short for the image.</exception>
+    /// <exception cref="UnsupportedCompressionException">The samples use a compression the library does not decode yet (a DNG with lossless JPEG samples, for instance).</exception>
+    /// <exception cref="UnsupportedFormatException">The samples have a size the library does not decode (for a NEF 12 and 14 bits are, for a DNG 8 to 16 bits), or the DNG image is not a one-sample mosaic of unsigned integers (a LinearRaw image, several samples per pixel, floating point samples).</exception>
+    /// <exception cref="CorruptRawFileException">The strips or tiles of the raw image are too short for the image.</exception>
     /// <exception cref="ObjectDisposedException">The file is disposed.</exception>
     /// <exception cref="OperationCanceledException">The decoding was cancelled.</exception>
-    /// <remarks>The array of a full-frame image is tens of megabytes; to decode many images, use <see cref="Decode(Span{ushort}, CancellationToken)"/> with a buffer you reuse.</remarks>
+    /// <remarks>For a DNG, the linearization table of the file is applied to the samples (a stored value beyond the end of the table takes its last entry), so that the black and white levels are in the units of the samples returned. The OpcodeLists of the file (such as lens shading maps) are not applied, and nothing else is: no black level subtraction, no scaling, no white balance. The array of a full-frame image is tens of megabytes; to decode many images, use <see cref="Decode(Span{ushort}, CancellationToken)"/> with a buffer you reuse.</remarks>
     public RawImage Decode(CancellationToken cancellationToken = default)
     {
         PrepareDecode();
         RawMetadata metadata = Metadata;
         ushort[] mosaic = GC.AllocateUninitializedArray<ushort>(checked(metadata.ImageWidth * metadata.ImageHeight));
         DecodeSamples(mosaic, cancellationToken);
-        return new RawImage(metadata.ImageWidth, metadata.ImageHeight, metadata.ActiveArea, metadata.CfaPattern, metadata.BitsPerSample, metadata.BlackLevel, metadata.WhiteBalance, mosaic);
+        return new RawImage(metadata.ImageWidth, metadata.ImageHeight, metadata.ActiveArea, metadata.CfaPattern, metadata.BitsPerSample, metadata.BlackLevel, metadata.WhiteBalance, metadata.WhiteLevel, mosaic);
     }
 
     /// <summary>Decodes the raw image into a buffer of the caller, row after row, without allocating the mosaic.</summary>
@@ -103,9 +103,9 @@ public sealed class RawFile : IDisposable, IAsyncDisposable
     /// <param name="cancellationToken">Cancels the decoding.</param>
     /// <returns>The number of samples written.</returns>
     /// <exception cref="ArgumentException"><paramref name="destination"/> is too small.</exception>
-    /// <exception cref="UnsupportedCompressionException">The samples use a compression the library does not decode yet; only uncompressed samples are decoded for now.</exception>
-    /// <exception cref="UnsupportedFormatException">The samples have a size the library does not decode (12 and 14 bits are).</exception>
-    /// <exception cref="CorruptRawFileException">The strips of the raw image are too short for the image.</exception>
+    /// <exception cref="UnsupportedCompressionException">The samples use a compression the library does not decode yet (a DNG with lossless JPEG samples, for instance).</exception>
+    /// <exception cref="UnsupportedFormatException">The samples have a size the library does not decode (for a NEF 12 and 14 bits are, for a DNG 8 to 16 bits), or the DNG image is not a one-sample mosaic of unsigned integers (a LinearRaw image, several samples per pixel, floating point samples).</exception>
+    /// <exception cref="CorruptRawFileException">The strips or tiles of the raw image are too short for the image.</exception>
     /// <exception cref="ObjectDisposedException">The file is disposed.</exception>
     /// <exception cref="OperationCanceledException">The decoding was cancelled.</exception>
     /// <remarks>When the decoding fails, <paramref name="destination"/> may be partly written. Disposing the file during a decoding is not supported.</remarks>
@@ -206,6 +206,22 @@ public sealed class RawFile : IDisposable, IAsyncDisposable
     {
         ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed) != 0, this);
         RawMetadata metadata = Metadata;
+        if (_structure.IsDng)
+        {
+            if (_structure.NotDecodableReason is { } reason)
+            {
+                throw new UnsupportedFormatException(reason);
+            }
+
+            if (metadata.Compression != RawCompression.Uncompressed)
+            {
+                throw new UnsupportedCompressionException(metadata.CompressionCode, metadata.Compression == RawCompression.Jpeg ? "Lossless JPEG, not decoded yet" : null);
+            }
+
+            DngUncompressedDecoder.Check(_structure);
+            return;
+        }
+
         if (metadata.Compression == RawCompression.NikonCompressed)
         {
             if (_structure.CompressionHeader is not { IsLossless: true })
@@ -235,7 +251,11 @@ public sealed class RawFile : IDisposable, IAsyncDisposable
 
     private void DecodeSamples(Span<ushort> destination, CancellationToken cancellationToken)
     {
-        if (Metadata.Compression == RawCompression.NikonCompressed)
+        if (_structure.IsDng)
+        {
+            DngUncompressedDecoder.Decode(_source, _structure, destination, cancellationToken);
+        }
+        else if (Metadata.Compression == RawCompression.NikonCompressed)
         {
             NikonLosslessDecoder.Decode(_source, _structure, _structure.CompressionHeader!.Value, destination, cancellationToken);
         }
