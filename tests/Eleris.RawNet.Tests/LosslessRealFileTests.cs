@@ -35,7 +35,7 @@ public class LosslessRealFileTests
 
             // The stream must end where the strip ends.
             using ByteSource source = ByteSource.FromHandle(File.OpenHandle(path));
-            NefStructure structure = new NefStructureReader().Read(source);
+            RawStructure structure = new NefStructureReader().Read(source);
             long used = NikonLosslessDecoder.Decode(source, structure, structure.CompressionHeader!.Value, mosaic, CancellationToken.None);
             Assert.InRange(structure.RawStrips.Sum(s => s.Length) - used, 0, 8);
             decoded++;

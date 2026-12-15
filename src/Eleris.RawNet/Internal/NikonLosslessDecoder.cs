@@ -43,7 +43,7 @@ internal static class NikonLosslessDecoder
     /// <summary>
     /// Decodes the image into <paramref name="destination"/> and returns the number of bytes of the strips the stream used.
     /// </summary>
-    public static long Decode(ByteSource source, NefStructure structure, NikonCompressionHeader header, Span<ushort> destination, CancellationToken cancellationToken)
+    public static long Decode(ByteSource source, RawStructure structure, NikonCompressionHeader header, Span<ushort> destination, CancellationToken cancellationToken)
     {
         RawMetadata metadata = structure.Metadata;
         int width = metadata.ImageWidth, height = metadata.ImageHeight, bits = metadata.BitsPerSample;

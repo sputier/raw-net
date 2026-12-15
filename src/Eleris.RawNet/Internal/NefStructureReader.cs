@@ -1,9 +1,9 @@
-using System.Globalization;
+using static Eleris.RawNet.Internal.TiffValues;
 
 namespace Eleris.RawNet.Internal;
 
 /// <summary>Reads the structure of a NEF file with the TIFF reader of the library.</summary>
-internal sealed class NefStructureReader : INefStructureReader
+internal sealed class NefStructureReader : IRawStructureReader
 {
     private const ushort MakeTag = 271, ModelTag = 272, SoftwareTag = 305, DateTimeTag = 306, SubIfdsTag = 330, ExifTag = 34665;
     private const ushort WidthTag = 256, HeightTag = 257, BitsTag = 258, CompressionTag = 259, PhotometricTag = 262, StripOffsetsTag = 273, StripByteCountsTag = 279;
@@ -21,14 +21,19 @@ internal sealed class NefStructureReader : INefStructureReader
     private const int MaxStrips = 65536;
     private const int MaxDimension = 1 << 20;
 
-    public NefStructure Read(ByteSource source)
+    public RawStructure Read(ByteSource source)
     {
         if (!TiffReader.TryReadHeader(source, 0, out TiffReader reader, out long firstDirectory))
         {
             throw new UnsupportedFormatException("The file is not a TIFF based file, so it is not a NEF.");
         }
 
-        Ifd main = reader.ReadIfd(firstDirectory);
+        return Read(source, reader, reader.ReadIfd(firstDirectory));
+    }
+
+    /// <summary>Reads the structure of a file whose header and first directory are already read.</summary>
+    public RawStructure Read(ByteSource source, TiffReader reader, Ifd main)
+    {
         string? make = main.TryGet(MakeTag, out IfdEntry makeEntry) ? reader.ReadText(makeEntry) : null;
         string? model = main.TryGet(ModelTag, out IfdEntry modelEntry) ? reader.ReadText(modelEntry) : null;
         if (string.IsNullOrEmpty(make))
@@ -116,30 +121,7 @@ internal sealed class NefStructureReader : INefStructureReader
             Compression = Enum.IsDefined<RawCompression>((RawCompression)raw.Compression) ? (RawCompression)raw.Compression : RawCompression.Unknown,
             CompressionCode = raw.Compression,
         };
-        return new NefStructure(metadata, raw.Strips, LargestFirst(previews), compression);
-    }
-
-    // The previews, largest first, each place once (a preview can be listed by several directories).
-    internal static ByteRange[] LargestFirst(List<ByteRange> previews)
-    {
-        previews.Sort(static (a, b) => b.Length != a.Length ? b.Length.CompareTo(a.Length) : a.Offset.CompareTo(b.Offset));
-        int kept = 0;
-        for (int i = 0; i < previews.Count; i++)
-        {
-            if (kept == 0 || previews[i] != previews[kept - 1])
-            {
-                previews[kept++] = previews[i];
-            }
-        }
-
-        if (kept == 0)
-        {
-            return [];
-        }
-
-        var result = new ByteRange[kept];
-        previews.CopyTo(0, result, 0, kept);
-        return result;
+        return new RawStructure(metadata, raw.Strips, LargestFirst(previews), compression);
     }
 
     private sealed record RawSubImage(int Width, int Height, int Bits, int Compression, CfaPattern Pattern, ByteRange[] Strips);
@@ -236,14 +218,7 @@ internal sealed class NefStructureReader : INefStructureReader
         }
 
         // The colours are 0 red, 1 green, 2 blue.
-        return (colours[0], colours[1], colours[2], colours[3]) switch
-        {
-            (0, 1, 1, 2) => CfaPattern.Rggb,
-            (1, 0, 2, 1) => CfaPattern.Grbg,
-            (1, 2, 0, 1) => CfaPattern.Gbrg,
-            (2, 1, 1, 0) => CfaPattern.Bggr,
-            _ => CfaPattern.Unknown,
-        };
+        return NamedPattern(colours[0], colours[1], colours[2], colours[3]);
     }
 
     // A preview is a JPEG stream whose position and length a directory gives; offsets count from the origin of the reader. One that does not fit in the file is left out.
@@ -391,47 +366,5 @@ internal sealed class NefStructureReader : INefStructureReader
         }
 
         return new RawBlackLevel(v[0], v[1], v[2], v[3]);
-    }
-
-    private static long? Integer(TiffReader reader, Ifd directory, ushort tag) =>
-        directory.TryGet(tag, out IfdEntry entry) && reader.TryReadInteger(entry, 0, out long value) ? value : null;
-
-    private static string? Text(TiffReader reader, Ifd? directory, ushort tag)
-    {
-        if (directory is null || !directory.TryGet(tag, out IfdEntry entry))
-        {
-            return null;
-        }
-
-        string? text = reader.ReadText(entry);
-        return string.IsNullOrEmpty(text) ? null : text;
-    }
-
-    private static double? Rational(TiffReader reader, Ifd? directory, ushort tag) =>
-        directory is not null && directory.TryGet(tag, out IfdEntry entry) && reader.TryReadRational(entry, 0, out double value) && double.IsFinite(value) && value > 0 ? value : null;
-
-    private static DateTime? ParseDateTime(string? text)
-    {
-        if (text is null || text.Length < 19)
-        {
-            return null;
-        }
-
-        return DateTime.TryParseExact(text.AsSpan(0, 19), "yyyy:MM:dd HH:mm:ss", CultureInfo.InvariantCulture, DateTimeStyles.None, out DateTime value) ? value : null;
-    }
-
-    private static TimeSpan? ParseOffset(string? text)
-    {
-        // "+01:00" or "-05:30".
-        if (text is not { Length: 6 } || (text[0] != '+' && text[0] != '-') || text[3] != ':'
-            || !int.TryParse(text.AsSpan(1, 2), NumberStyles.None, CultureInfo.InvariantCulture, out int hours)
-            || !int.TryParse(text.AsSpan(4, 2), NumberStyles.None, CultureInfo.InvariantCulture, out int minutes)
-            || hours > 14 || minutes > 59)
-        {
-            return null;
-        }
-
-        var offset = new TimeSpan(hours, minutes, 0);
-        return text[0] == '-' ? -offset : offset;
     }
 }

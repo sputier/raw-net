@@ -8,6 +8,9 @@ public enum RawWhiteBalanceSource
 
     /// <summary>The camera recorded the multipliers in plain form in the Nikon MakerNote.</summary>
     NikonMakerNoteLevels = 1,
+
+    /// <summary>The DNG tag AsShotNeutral: the multipliers are the inverses of the coordinates of the neutral colour the camera recorded.</summary>
+    DngAsShotNeutral = 2,
 }
 
 /// <summary>

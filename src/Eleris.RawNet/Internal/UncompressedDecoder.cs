@@ -21,7 +21,7 @@ internal static class UncompressedDecoder
     /// Checks that the image can be decoded, before anything is allocated for it: its samples fit in an array, its strips do not
     /// overlap (so the bytes they hold are distinct bytes of the file) and they hold at least <c>minimumBytes</c> (what the image needs at the very least, which bounds what is allocated by the size of the file).
     /// </summary>
-    public static void CheckStrips(NefStructure structure, long? minimumBytes = null)
+    public static void CheckStrips(RawStructure structure, long? minimumBytes = null)
     {
         RawMetadata metadata = structure.Metadata;
         if ((long)metadata.ImageWidth * metadata.ImageHeight > Array.MaxLength)
@@ -50,7 +50,7 @@ internal static class UncompressedDecoder
         }
     }
 
-    public static void Decode(ByteSource source, NefStructure structure, Span<ushort> destination, CancellationToken cancellationToken, int chunkBytes = ChunkBytes)
+    public static void Decode(ByteSource source, RawStructure structure, Span<ushort> destination, CancellationToken cancellationToken, int chunkBytes = ChunkBytes)
     {
         RawMetadata metadata = structure.Metadata;
         int width = metadata.ImageWidth, height = metadata.ImageHeight, bits = metadata.BitsPerSample;

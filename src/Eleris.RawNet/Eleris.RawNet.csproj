@@ -5,7 +5,7 @@
     <GenerateDocumentationFile>true</GenerateDocumentationFile>
     <IsTrimmable>true</IsTrimmable>
     <IsAotCompatible>true</IsAotCompatible>
-    <Description>Pure managed .NET library to read camera raw files (Nikon NEF first): metadata, previews and the raw sensor mosaic.</Description>
+    <Description>Pure managed .NET library to read camera raw files (Nikon NEF and Adobe DNG): metadata, previews and the raw sensor mosaic.</Description>
   </PropertyGroup>
 
   <!-- NuGet package. The version is the single source of the release. -->
@@ -16,7 +16,7 @@
     <Copyright>Copyright (c) 2026 Sébastien Putier</Copyright>
     <PackageLicenseExpression>MIT</PackageLicenseExpression>
     <PackageReadmeFile>PACKAGE.md</PackageReadmeFile>
-    <PackageTags>raw;nef;nikon;camera-raw;photography;image;metadata;bayer</PackageTags>
+    <PackageTags>raw;nef;dng;adobe;nikon;camera-raw;photography;image;metadata;bayer</PackageTags>
     <PackageProjectUrl>https://github.com/sputier/raw-net</PackageProjectUrl>
     <RepositoryUrl>https://github.com/sputier/raw-net.git</RepositoryUrl>
     <RepositoryType>git</RepositoryType>

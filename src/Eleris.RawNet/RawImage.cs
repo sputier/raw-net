@@ -6,7 +6,7 @@ namespace Eleris.RawNet;
 /// </summary>
 public sealed class RawImage
 {
-    internal RawImage(int width, int height, RawRectangle activeArea, CfaPattern cfaPattern, int bitsPerSample, RawBlackLevel? blackLevel, RawWhiteBalance? whiteBalance, ushort[] mosaic)
+    internal RawImage(int width, int height, RawRectangle activeArea, CfaPattern cfaPattern, int bitsPerSample, RawBlackLevel? blackLevel, RawWhiteBalance? whiteBalance, int? whiteLevel, ushort[] mosaic)
     {
         Width = width;
         Height = height;
@@ -15,6 +15,7 @@ public sealed class RawImage
         BitsPerSample = bitsPerSample;
         BlackLevel = blackLevel;
         WhiteBalance = whiteBalance;
+        WhiteLevel = whiteLevel;
         Mosaic = mosaic;
     }
 
@@ -24,7 +25,7 @@ public sealed class RawImage
     /// <summary>The height in pixels of the mosaic, margins included.</summary>
     public int Height { get; }
 
-    /// <summary>The part of the mosaic that holds the picture, as <see cref="RawMetadata.ActiveArea"/> says.</summary>
+    /// <summary>The part of the mosaic that holds the picture, as <see cref="RawMetadata.ActiveArea"/> says (for a DNG, the default crop placed in the image; the masked and margin pixels lie outside it).</summary>
     public RawRectangle ActiveArea { get; }
 
     /// <summary>The colour filter pattern from the top-left sample of the mosaic.</summary>
@@ -38,6 +39,9 @@ public sealed class RawImage
 
     /// <summary>The as-shot white balance, or null (see <see cref="RawMetadata.WhiteBalance"/>); it is not applied to the samples.</summary>
     public RawWhiteBalance? WhiteBalance { get; }
+
+    /// <summary>The saturation level of the samples, or null (see <see cref="RawMetadata.WhiteLevel"/>).</summary>
+    public int? WhiteLevel { get; }
 
     /// <summary>The samples, row after row, <see cref="Width"/> times <see cref="Height"/> of them.</summary>
     public ReadOnlyMemory<ushort> Mosaic { get; }

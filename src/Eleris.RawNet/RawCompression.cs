@@ -9,6 +9,9 @@ public enum RawCompression
     /// <summary>The samples are stored as they are.</summary>
     Uncompressed = 1,
 
+    /// <summary>JPEG (TIFF compression code 7). In a DNG file the raw samples use the lossless JPEG of ITU T.81 (process 14, Huffman coding). The library does not decode it yet.</summary>
+    Jpeg = 7,
+
     /// <summary>The compression of Nikon NEF files (TIFF compression code 34713).</summary>
     NikonCompressed = 34713,
 }

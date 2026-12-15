@@ -143,7 +143,7 @@ public class LosslessTests
         byte[] strip = Encode(expected, 64, 14);
         byte[] file = File(expected, 64, 48, 14, strip);
         using var source = ByteSource.FromMemory(file);
-        NefStructure structure = new NefStructureReader().Read(source);
+        RawStructure structure = new NefStructureReader().Read(source);
 
         long used = NikonLosslessDecoder.Decode(source, structure, structure.CompressionHeader!.Value, new ushort[64 * 48], CancellationToken.None);
 
@@ -303,7 +303,7 @@ public class LosslessTests
             place += cuts[i + 1] - cuts[i];
         }
 
-        NefStructure structure = DecodeTests.Structure(width, height, bits, strips, compression: RawCompression.NikonCompressed);
+        RawStructure structure = DecodeTests.Structure(width, height, bits, strips, compression: RawCompression.NikonCompressed);
         ushort[] decoded = new ushort[width * height];
 
         long used = NikonLosslessDecoder.Decode(ByteSource.FromMemory(file), structure, new NikonCompressionHeader(0x46, 0x30, 2048, 2048, 2048, 2048), decoded, CancellationToken.None);

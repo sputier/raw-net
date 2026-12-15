@@ -163,7 +163,7 @@ public class DecodeTests
             Compression = RawCompression.Uncompressed,
             CompressionCode = 1,
         };
-        var structure = new NefStructure(metadata, strips, []);
+        var structure = new RawStructure(metadata, strips, []);
         ushort[] decoded = new ushort[width * height];
 
         UncompressedDecoder.Decode(ByteSource.FromMemory(file), structure, decoded, CancellationToken.None);
@@ -171,7 +171,7 @@ public class DecodeTests
         Assert.Equal(expected, decoded);
     }
 
-    internal static NefStructure Structure(int width, int height, int bits, List<ByteRange> strips, RawCompression compression = RawCompression.Uncompressed) =>
+    internal static RawStructure Structure(int width, int height, int bits, List<ByteRange> strips, RawCompression compression = RawCompression.Uncompressed) =>
         new(
             new RawMetadata
             {
