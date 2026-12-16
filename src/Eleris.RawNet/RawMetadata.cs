@@ -65,7 +65,7 @@ public sealed record RawMetadata
 
     /// <summary>
     /// The part of the raw image that holds the picture, in pixels of the raw image (the rest being the margins of the sensor).
-    /// For a NEF, the area the camera recorded in its MakerNote (for a Nikon Z 6 in full-frame mode). For a DNG, the default crop
+    /// For a NEF, the area the camera recorded in its MakerNote (for a Nikon Z 6 in full-frame mode). For a CR2, the borders the Canon MakerNote records for the sensor (SensorInfo) when the sensor image it describes has the size of the raw image. For a DNG, the default crop
     /// (DefaultCropOrigin and DefaultCropSize, which the file counts from the top-left corner of its ActiveArea) when it is made of
     /// whole pixels and fits in the image, else the ActiveArea tag of the file: it is the crop placed in the image, so the masked
     /// pixels and the margins of the sensor lie outside it. When the file records none, or an area that does
@@ -76,7 +76,7 @@ public sealed record RawMetadata
     /// <summary>The black level the camera recorded for the four photosites of the colour filter pattern, or null when the file holds none, or holds one that does not fit the samples of the image. For a NEF it is only read for a red, green, green, blue pattern and 12 or 14 bit samples (the record counts in 14 bit units: for 12 bit samples it is divided by four, and a value that is not a multiple of four is no black level), the layouts checked on camera files: for any other the order of the four values and their scale are not established. For a DNG it is the BlackLevel tag (a single value, or 2 x 2 values; its default of 0 when the tag is absent), rounded to whole numbers and placed from the top-left pixel of the raw image; it is null when the file holds a level that varies by column or row (BlackLevelDeltaH or BlackLevelDeltaV) or a pattern of another size.</summary>
     public RawBlackLevel? BlackLevel { get; init; }
 
-    /// <summary>The as-shot white balance (for a DNG, the inverses of the AsShotNeutral tag): the multipliers the camera would apply to the samples of each channel (read from the plain record of the Nikon MakerNote, the record holds them in the order red, blue, green, green), or null when the file holds none or one that is not plausible. The order of the red and blue values of the record is the documented one; it cannot be checked on near-neutral files. The samples are not changed by it.</summary>
+    /// <summary>The as-shot white balance (for a DNG, the inverses of the AsShotNeutral tag): the multipliers the camera would apply to the samples of each channel (read from the plain record of the Nikon MakerNote, the record holds them in the order red, blue, green, green), or null when the file holds none or one that is not plausible. For a CR2, the as-shot levels of the ColorData record of the Canon MakerNote divided by the mean of its two green levels, for the layouts of the record checked on files; null for any other. The order of the red and blue values of the record is the documented one; it cannot be checked on near-neutral files. The samples are not changed by it.</summary>
     public RawWhiteBalance? WhiteBalance { get; init; }
 
     /// <summary>
@@ -85,7 +85,7 @@ public sealed record RawMetadata
     /// </summary>
     public int? WhiteLevel { get; init; }
 
-    /// <summary>The colour filter pattern from the top-left pixel of the raw image (not of the active area). <see cref="Eleris.RawNet.CfaPattern.Unknown"/> when the pattern is not a 2 x 2 one of red, green and blue photosites (a 6 x 6 pattern, for instance), or the image is not a mosaic.</summary>
+    /// <summary>The colour filter pattern from the top-left pixel of the raw image (not of the active area). <see cref="Eleris.RawNet.CfaPattern.Unknown"/> when the pattern is not a 2 x 2 one of red, green and blue photosites (a 6 x 6 pattern, for instance), or the image is not a mosaic. For a CR2 the file does not store it: it is given for the bodies (model and raw size) on which it was established on a file, and is Unknown for any other.</summary>
     public required CfaPattern CfaPattern { get; init; }
 
     /// <summary>The number of bits of a sample of the raw image. For a DNG with a linearization table, the number of bits of the linearized samples, which the decoding returns.</summary>

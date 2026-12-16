@@ -1,6 +1,6 @@
 # Eleris.RawNet
 
-A pure managed .NET library to read camera raw files, starting with the Nikon NEF format: metadata without decoding any
+A pure managed .NET library to read camera raw files, reading the Nikon NEF, Adobe DNG, Sony ARW and Canon CR2 formats: metadata without decoding any
 pixel, the embedded JPEG preview, and the raw sensor mosaic. net10.0, no dependency, no native code, compatible with
 trimming and NativeAOT.
 

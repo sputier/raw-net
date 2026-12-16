@@ -39,6 +39,12 @@ internal sealed record RawStructure(RawMetadata Metadata, IReadOnlyList<ByteRang
     /// <summary>True for a DNG file, whose uncompressed samples are decoded by <see cref="DngUncompressedDecoder"/>.</summary>
     public bool IsDng => Metadata.MediaType == RawMediaTypes.AdobeDng;
 
+    /// <summary>True for a Canon CR2 file, whose lossless JPEG samples are decoded by <see cref="Cr2Decoder"/>.</summary>
+    public bool IsCr2 => Cr2 is not null;
+
+    /// <summary>Where the lossless JPEG of the raw image is and how it is cut in slices (CR2 only).</summary>
+    public Cr2RawLayout? Cr2 { get; init; }
+
     /// <summary>How the data is cut; used by the DNG decoder (a NEF is read as one run of strips).</summary>
     public RawDataLayout Layout { get; init; }
 
@@ -68,18 +74,24 @@ internal interface IRawStructureReader
     RawStructure Read(ByteSource source);
 }
 
-/// <summary>Reads the TIFF header and the first directory, then hands the file to the reader of its format: a DNGVersion tag makes it a DNG (even one converted from a NEF), a Make of Sony an ARW, anything else is read as a NEF.</summary>
+/// <summary>Reads the TIFF header and the first directory, then hands the file to the reader of its format: the "CR" marker of the header makes it a Canon CR2, a DNGVersion tag a DNG (even one converted from a NEF), a Make of Sony an ARW, anything else is read as a NEF.</summary>
 internal sealed class RawStructureReader : IRawStructureReader
 {
     private const ushort DngVersionTag = 50706;
 
     private static readonly NefStructureReader Nef = new();
+    private static readonly Cr2StructureReader Cr2 = new();
 
 
     public RawStructure Read(ByteSource source)
     {
         if (TiffReader.TryReadHeader(source, 0, out TiffReader reader, out long firstDirectory))
         {
+            if (Cr2StructureReader.IsCr2(source))
+            {
+                return Cr2.Read(source, reader, firstDirectory);
+            }
+
             Ifd main = reader.ReadIfd(firstDirectory);
             if (main.TryGet(DngVersionTag, out _))
             {

@@ -7,6 +7,19 @@ change between minor versions.
 
 ### Added
 
+- Reading Canon CR2 files (part of #28): structure, metadata, previews and the decoding of the raw mosaic. `RawFile.Open`
+  recognises a CR2 by the "CR" marker of its 16 byte header (version 2) and reports the media type
+  `RawMediaTypes.CanonCr2`. The metadata comes from the Exif directory and the Canon MakerNote (the serial number, the lens
+  when Exif has none, the active area from the sensor borders, the as-shot white balance from the ColorData levels for the
+  layouts checked on files, as `RawWhiteBalanceSource.CanonColorData`); the JPEG previews of the first two directories are
+  listed.
+- Decoding of the lossless JPEG raw image of a CR2 (`RawCompression.OldJpeg`, TIFF compression 6) with the column slices of the
+  Canon format (tag 0xC640), 12 and 14 bits, through the lossless JPEG decoder of the library. The colour filter pattern comes
+  from the model and the size of the raw image, for the bodies on which it was established on a file (red, green, green, blue,
+  or green, blue, red, green), and is `Unknown` otherwise; the black level, the white level and the shutter count are null. sRAW and mRAW images (YCbCr) open with
+  their metadata and `Decode` throws `UnsupportedFormatException`.
+- `RawCompression.OldJpeg`: a NEF or DNG whose compression code is 6 now reports it instead of `Unknown`; `Decode` still refuses it.
+
 - Reading Adobe DNG files (part of #27): structure, metadata, previews and the decoding of uncompressed mosaics.
   `RawFile.Open` recognises a DNG by its `DNGVersion` tag (also when it was converted from a NEF) and reports the media type
   `RawMediaTypes.AdobeDng`. The metadata comes from the Exif directory or from the first directory; the raw image is the full
