@@ -103,19 +103,48 @@ internal static class LosslessJpegDecoder
     /// </summary>
     public static long Decode(ByteSource source, long offset, long length, Span<ushort> destination, CancellationToken cancellationToken)
     {
-        bool sawCategory16 = false;
+        bool extraMode = false;
+        return Decode(source, offset, length, destination, ref extraMode, cancellationToken);
+    }
+
+    /// <summary>
+    /// Decodes as <see cref="Decode(ByteSource, long, long, Span{ushort}, CancellationToken)"/> does, for the streams of one
+    /// file. The standard is followed strictly first. Some camera encoders do otherwise: they write 16 extra bits after a
+    /// difference of category 16 (the standard gives it none) and one more byte after the data of a scan. A stream that fails
+    /// the strict pass is decoded again in that mode, and only that second pass tolerates the extra byte, so that a strict stream
+    /// is never read loosely. <paramref name="extraMode"/> tells which mode to try first and is set to the mode that worked when a
+    /// category 16 difference showed it (the next streams of the file then start there, and fall back to strict if it fails).
+    /// A stream written with extra bits could in principle be misread as the standard says without any error (there is no
+    /// checksum to tell), but a misreading ends with a wrong number of bits left in nearly every case.
+    /// </summary>
+    public static long Decode(ByteSource source, long offset, long length, Span<ushort> destination, ref bool extraMode, CancellationToken cancellationToken)
+    {
+        bool saw = false;
+        if (extraMode)
+        {
+            try
+            {
+                return Decode(source, offset, length, destination, sixteenBitExtra: true, ref saw, cancellationToken);
+            }
+            catch (CorruptRawFileException)
+            {
+                // Not in that mode after all: the file may mix both.
+            }
+
+            long strict = Decode(source, offset, length, destination, sixteenBitExtra: false, ref saw, cancellationToken);
+            extraMode = false;
+            return strict;
+        }
+
         try
         {
-            return Decode(source, offset, length, destination, sixteenBitExtra: false, ref sawCategory16, cancellationToken);
+            return Decode(source, offset, length, destination, sixteenBitExtra: false, ref saw, cancellationToken);
         }
-        catch (CorruptRawFileException) when (sawCategory16)
+        catch (CorruptRawFileException)
         {
-            // Observed on camera files: some encoders write the 16 bits of a difference of category 16, which the standard
-            // gives no bits. Such a stream is not decodable as the standard says (a code that does not exist, or a misaligned end),
-            // so it is decoded again the other way before it is refused (only when a category 16 difference was met, so that other
-            // damage costs no second pass). A stream written with the extra bits can in principle be misread as the standard says
-            // without any error, there being no checksum to tell.
-            return Decode(source, offset, length, destination, sixteenBitExtra: true, ref sawCategory16, cancellationToken);
+            long loose = Decode(source, offset, length, destination, sixteenBitExtra: true, ref saw, cancellationToken);
+            extraMode = saw;
+            return loose;
         }
     }
 
@@ -162,7 +191,7 @@ internal static class LosslessJpegDecoder
                         }
 
                         DecodeScan(ref reader, in tables, frame, ids, restart, ref decoded, destination, sixteenBitExtra, ref sawCategory16, cancellationToken);
-                        reader.EndEntropy(allowExtraByte: true);
+                        reader.EndEntropy(allowExtraByte: sixteenBitExtra);
                         break;
                     case Eoi:
                         if (!haveFrame || decoded != (1 << frame.Components) - 1)

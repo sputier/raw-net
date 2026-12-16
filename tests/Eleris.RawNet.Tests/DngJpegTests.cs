@@ -315,4 +315,57 @@ public class DngJpegTests
             Assert.True(error is null or RawException or ArgumentException, $"iteration {iteration}: {error?.GetType().Name}: {error?.Message}");
         }
     }
+
+    [Fact]
+    public void The_last_strip_is_coded_at_its_short_height()
+    {
+        // 12 rows in strips of 5: 5, 5 and 2 rows.
+        ushort[] samples = Smooth(16, 12, 12);
+        byte[] Strip(int firstRow, int rows) => LosslessJpegEncoder.Encode(samples.AsSpan(firstRow * 16, rows * 16), 16, rows, 1, 12);
+        var options = new SyntheticDngOptions { RowsPerStrip = 5, Compression = 7, Samples = samples };
+
+        Assert.Equal(samples, Decode(options with { RawData = [Strip(0, 5), Strip(5, 5), Strip(10, 2)] }));
+
+        byte[] padded = LosslessJpegEncoder.Encode([.. samples.AsSpan(160, 32), .. new ushort[48]], 16, 5, 1, 12);
+        using RawFile raw = RawFile.Open(SyntheticDng.Build(options with { RawData = [Strip(0, 5), Strip(5, 5), padded] }));
+        Assert.Throws<CorruptRawFileException>(() => raw.Decode());
+    }
+
+    [Fact]
+    public void Strips_may_mix_streams_with_and_without_extra_bits()
+    {
+        ushort[] samples = [.. Enumerable.Range(0, 16 * 12).Select(i => (ushort)(i % 3 == 0 ? 0 : 32768 + (i % 5)))];
+        byte[] Strip(int index, LosslessJpegOptions? jpeg) => LosslessJpegEncoder.Encode(samples.AsSpan(index * 64, 64), 16, 4, 1, 16, jpeg);
+        var extra = new LosslessJpegOptions { SixteenBitExtra = true };
+        var options = new SyntheticDngOptions { Bits = 16, RowsPerStrip = 4, Compression = 7, Samples = samples };
+
+        Assert.Equal(samples, Decode(options with { RawData = [Strip(0, extra), Strip(1, null), Strip(2, extra)] }));
+        Assert.Equal(samples, Decode(options with { RawData = [Strip(0, null), Strip(1, extra), Strip(2, null)] }));
+    }
+
+    [Fact]
+    public void A_DCT_frame_in_any_strip_is_a_compression_the_library_does_not_decode()
+    {
+        byte[] good = LosslessJpegEncoder.Encode(Smooth(16, 6, 12), 16, 6, 1, 12);
+        byte[] dct = (byte[])good.Clone();
+        dct[Array.IndexOf(dct, (byte)0xC3, 2)] = 0xC1;
+        using RawFile raw = RawFile.Open(SyntheticDng.Build(new SyntheticDngOptions { Compression = 7, RawData = [good, dct] }));
+
+        Assert.Throws<UnsupportedCompressionException>(() => raw.Decode());
+    }
+
+    [Theory]
+    [InlineData(64, 64)]
+    [InlineData(32, 16)]
+    [InlineData(16, 32)]
+    public void A_tile_far_larger_than_the_image_is_refused_before_anything_is_allocated(int tileWidth, int tileHeight)
+    {
+        byte[] stream = LosslessJpegEncoder.Encode(Smooth(tileWidth, tileHeight, 12), tileWidth, tileHeight, 1, 12);
+        var options = new SyntheticDngOptions { Width = 16, Height = 12, Compression = 7, Tiled = true, TileWidth = tileWidth, TileHeight = tileHeight, RawData = [stream] };
+        using RawFile raw = RawFile.Open(SyntheticDng.Build(options));
+
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        Assert.Throws<CorruptRawFileException>(() => raw.Decode());
+        Assert.True(GC.GetAllocatedBytesForCurrentThread() - before < 100_000);
+    }
 }

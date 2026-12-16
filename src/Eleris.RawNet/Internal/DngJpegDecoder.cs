@@ -23,6 +23,14 @@ internal static class DngJpegDecoder
         RawMetadata metadata = structure.Metadata;
         RawDataLayout layout = structure.Layout;
         DngUncompressedDecoder.CheckLayout(structure, out int across);
+
+        // A tile is decoded at its full size in a buffer: it may not be larger than the image rounded up to the 16 pixels that
+        // tile sizes are multiples of, so that the buffer is never much larger than the image. (A strip has the width of the image.)
+        if (layout.Width > RoundUp16(metadata.ImageWidth) || layout.Height > RoundUp16(metadata.ImageHeight))
+        {
+            throw new CorruptRawFileException($"A tile of {layout.Width} x {layout.Height} samples is far larger than the image");
+        }
+
         for (int i = 0; i < structure.RawStrips.Count; i++)
         {
             long samples = (long)layout.Width * CodedRows(layout, metadata.ImageHeight, i / across);
@@ -35,20 +43,25 @@ internal static class DngJpegDecoder
         DngUncompressedDecoder.CheckOverlap(structure);
     }
 
+    private static int RoundUp16(int value) => (int)(((long)value + 15) / 16 * 16);
+
     /// <summary>
-    /// Reads the frame header of the first strip or tile: a DNG may also hold JPEG that is not lossless (a DCT based variant), which
-    /// is a compression the library does not decode.
+    /// Reads the frame header of every strip or tile (a few bytes each, the ranges being distinct, so the reads are bounded by the
+    /// size of the file): a DNG may hold JPEG that is not lossless (a DCT based variant), which is a compression the library does
+    /// not decode, and it is reported as such wherever it is, before anything is allocated.
     /// </summary>
     public static void CheckVariant(ByteSource source, RawStructure structure)
     {
-        ByteRange first = structure.RawStrips[0];
-        try
+        foreach (ByteRange range in structure.RawStrips)
         {
-            LosslessJpegDecoder.ReadHeader(source, first.Offset, first.Length);
-        }
-        catch (UnsupportedFormatException ex)
-        {
-            throw new UnsupportedCompressionException(structure.Metadata.CompressionCode, "JPEG that is not lossless Huffman coded: " + ex.Message);
+            try
+            {
+                LosslessJpegDecoder.ReadHeader(source, range.Offset, range.Length);
+            }
+            catch (UnsupportedFormatException ex)
+            {
+                throw new UnsupportedCompressionException(structure.Metadata.CompressionCode, "JPEG that is not lossless Huffman coded: " + ex.Message);
+            }
         }
     }
 
@@ -59,6 +72,7 @@ internal static class DngJpegDecoder
         int width = metadata.ImageWidth, height = metadata.ImageHeight;
         int across = DngUncompressedDecoder.Across(width, layout);
         ushort[]? buffer = null;
+        bool extraMode = false;
         try
         {
             for (int tile = 0; tile < structure.RawStrips.Count; tile++)
@@ -98,7 +112,7 @@ internal static class DngJpegDecoder
                 }
 
                 // The decoder reads inside the range only: a stream that does not end in it is corrupt.
-                LosslessJpegDecoder.Decode(source, range.Offset, range.Length, target, cancellationToken);
+                LosslessJpegDecoder.Decode(source, range.Offset, range.Length, target, ref extraMode, cancellationToken);
 
                 for (int r = 0; r < cropHeight; r++)
                 {

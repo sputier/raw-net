@@ -37,7 +37,7 @@ internal sealed class LosslessJpegOptions
     /// <summary>Writes 16 extra bits after a difference of category 16, as some camera files do (the standard writes none).</summary>
     public bool SixteenBitExtra { get; init; }
 
-    /// <summary>Writes one more byte after the entropy-coded data of each scan, as some camera files do.</summary>
+    /// <summary>Writes one more byte after the entropy-coded data of each scan and of each restart interval, as some camera files do.</summary>
     public bool ExtraByte { get; init; }
 }
 
@@ -126,6 +126,11 @@ internal static class LosslessJpegEncoder
             if (options.RestartInterval > 0 && pixel > 0 && pixel % options.RestartInterval == 0)
             {
                 bits.Flush();
+                if (options.ExtraByte)
+                {
+                    output.Byte(0x55);
+                }
+
                 if (options.Padding)
                 {
                     output.Byte(0xFF);

@@ -25,9 +25,9 @@ change between minor versions.
 - A DNG with lossless JPEG samples (compression 7) now decodes: `RawFile.Decode` accepts strips and tiles, with 1, 2 or 4
   components per frame pixel, checks that each stream holds as many samples as its strip or tile and ends inside it, crops edge
   tiles and applies the linearization table. JPEG that is not lossless (DCT) throws `UnsupportedCompressionException`.
-- The internal lossless JPEG decoder accepts two things seen in camera files: 16 extra bits after a difference of category 16
-  (the standard writes none; a stream that does not decode as the standard says is decoded again this way), and one more
-  byte after the data of a scan.
+- The internal lossless JPEG decoder follows the standard first, then, for a stream that fails, accepts two things seen in
+  camera files: 16 extra bits after a difference of category 16 (the standard writes none) and one more byte after the data of a
+  scan. The mode that worked is tried first for the next strips or tiles of the file.
 - The doc of `RawMetadata.ActiveArea` no longer speaks of Nikon only.
 
 ## 0.1.0
