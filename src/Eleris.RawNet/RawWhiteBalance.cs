@@ -11,6 +11,9 @@ public enum RawWhiteBalanceSource
 
     /// <summary>The DNG tag AsShotNeutral: the multipliers are the inverses of the coordinates of the neutral colour the camera recorded.</summary>
     DngAsShotNeutral = 2,
+
+    /// <summary>The multipliers the camera recorded in plain form in the directory of the raw image of a Sony ARW file (tag 0x7313), in 1/1024 units.</summary>
+    SonyRawLevels = 3,
 }
 
 /// <summary>

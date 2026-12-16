@@ -5,7 +5,7 @@
     <GenerateDocumentationFile>true</GenerateDocumentationFile>
     <IsTrimmable>true</IsTrimmable>
     <IsAotCompatible>true</IsAotCompatible>
-    <Description>Pure managed .NET library to read camera raw files (Nikon NEF and Adobe DNG): metadata, previews and the raw sensor mosaic.</Description>
+    <Description>Pure managed .NET library to read camera raw files (Nikon NEF, Adobe DNG and Sony ARW): metadata, previews and the raw sensor mosaic.</Description>
   </PropertyGroup>
 
   <!-- NuGet package. The version is the single source of the release. -->

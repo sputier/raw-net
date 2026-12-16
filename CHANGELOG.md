@@ -20,6 +20,15 @@ change between minor versions.
   `CFAPlaneColor`) and the active area (default crop, else `ActiveArea`) are reported from the top-left pixel of the raw
   image, whereas the specification counts the pattern and the black level from the corner of the `ActiveArea`.
 
+- Reading Sony ARW files (closes #29): structure, metadata, previews and the decoding of the block compression (TIFF compression
+  32767, with the tone curve of the file: the samples are linear 14 bit values) and of the lossless compression (compression 7,
+  tiles of lossless JPEG, through the lossless JPEG decoder). `RawFile.Open` recognises a file whose Make is Sony and reports the
+  media type `RawMediaTypes.SonyArw`. The black level, the white level, the as-shot white balance (`RawWhiteBalanceSource.SonyRawLevels`)
+  and the active area are read from the plain tags of the raw directory; for the bodies that scramble them they are null. The
+  older variable length variant and the lossy compression throw `UnsupportedCompressionException`; a file with no mosaic throws
+  `UnsupportedFormatException`. New public members: `RawMediaTypes.SonyArw`, `RawCompression.SonyArw`,
+  `RawWhiteBalanceSource.SonyRawLevels`.
+
 ### Changed
 
 - A DNG with lossless JPEG samples (compression 7) now decodes: `RawFile.Decode` accepts strips and tiles, with 1, 2 or 4
