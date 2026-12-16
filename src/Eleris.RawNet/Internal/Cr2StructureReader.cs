@@ -183,23 +183,23 @@ internal sealed class Cr2StructureReader
     /// </summary>
     internal static CfaPattern PatternOf(string? model, int width, int height) => (model, width, height) switch
     {
-            ("Canon EOS 1300D", 5344, 3516) or ("Canon EOS Rebel T100", 5344, 3516) or ("Canon EOS REBEL T2i", 5344, 3516) or
-            ("Canon EOS REBEL T3i", 5344, 3516) or ("Canon EOS REBEL T5", 5344, 3516) or ("Canon EOS Rebel T6", 5344, 3516) or
-            ("Canon PowerShot G15", 4160, 3124) or ("Canon PowerShot S100V", 4160, 3124) or ("Canon PowerShot S100", 4160, 3124) or
-            ("Canon PowerShot S110", 4160, 3124)
-            => CfaPattern.Gbrg,
-            ("Canon EOS-1D Mark III", 3984, 2622) or ("Canon EOS-1D Mark II N", 3596, 2360) or ("Canon EOS 1000D", 3948, 2622) or
-            ("Canon EOS 20D", 3596, 2360) or ("Canon EOS 30D", 3596, 2360) or ("Canon EOS 400D DIGITAL", 3948, 2622) or
-            ("Canon EOS 450D", 4312, 2876) or ("Canon EOS 500D", 4832, 3204) or ("Canon EOS 5D", 4476, 2954) or ("Canon EOS 650D", 5280, 3528) or
-            ("Canon EOS 6D", 5568, 3708) or ("Canon EOS 700D", 5280, 3528) or ("Canon EOS DIGITAL REBEL XSi", 4312, 2876) or
-            ("Canon EOS DIGITAL REBEL XT", 3516, 2328) or ("Canon EOS DIGITAL REBEL XTi", 3948, 2622) or ("Canon EOS Kiss Digital N", 3516, 2328) or
-            ("Canon EOS Kiss F", 3948, 2622) or ("Canon EOS Kiss X3", 4832, 3204) or ("Canon EOS M10", 5280, 3528) or ("Canon EOS M2", 5280, 3528) or
-            ("Canon EOS REBEL SL1", 5280, 3528) or ("Canon EOS REBEL T1i", 4832, 3204) or ("Canon EOS REBEL T3", 4352, 2874) or
-            ("Canon EOS REBEL T4i", 5280, 3528) or ("Canon EOS REBEL T5i", 5280, 3528) or ("Canon PowerShot G11", 3744, 2784) or
-            ("Canon PowerShot G12", 3744, 2784) or ("Canon PowerShot G1 X", 4496, 3366) or ("Canon PowerShot G1 X Mark II", 4480, 3366) or
-            ("Canon PowerShot G7 X", 5632, 3710) or ("Canon PowerShot G9", 4104, 3048) or ("Canon PowerShot SX50 HS", 4176, 3062) or
-            ("Canon PowerShot SX60 HS", 4768, 3516)
-            => CfaPattern.Rggb,
+        ("Canon EOS 1300D", 5344, 3516) or ("Canon EOS Rebel T100", 5344, 3516) or ("Canon EOS REBEL T2i", 5344, 3516) or
+        ("Canon EOS REBEL T3i", 5344, 3516) or ("Canon EOS REBEL T5", 5344, 3516) or ("Canon EOS Rebel T6", 5344, 3516) or
+        ("Canon PowerShot G15", 4160, 3124) or ("Canon PowerShot S100V", 4160, 3124) or ("Canon PowerShot S100", 4160, 3124) or
+        ("Canon PowerShot S110", 4160, 3124)
+        => CfaPattern.Gbrg,
+        ("Canon EOS-1D Mark III", 3984, 2622) or ("Canon EOS-1D Mark II N", 3596, 2360) or ("Canon EOS 1000D", 3948, 2622) or
+        ("Canon EOS 20D", 3596, 2360) or ("Canon EOS 30D", 3596, 2360) or ("Canon EOS 400D DIGITAL", 3948, 2622) or
+        ("Canon EOS 450D", 4312, 2876) or ("Canon EOS 500D", 4832, 3204) or ("Canon EOS 5D", 4476, 2954) or ("Canon EOS 650D", 5280, 3528) or
+        ("Canon EOS 6D", 5568, 3708) or ("Canon EOS 700D", 5280, 3528) or ("Canon EOS DIGITAL REBEL XSi", 4312, 2876) or
+        ("Canon EOS DIGITAL REBEL XT", 3516, 2328) or ("Canon EOS DIGITAL REBEL XTi", 3948, 2622) or ("Canon EOS Kiss Digital N", 3516, 2328) or
+        ("Canon EOS Kiss F", 3948, 2622) or ("Canon EOS Kiss X3", 4832, 3204) or ("Canon EOS M10", 5280, 3528) or ("Canon EOS M2", 5280, 3528) or
+        ("Canon EOS REBEL SL1", 5280, 3528) or ("Canon EOS REBEL T1i", 4832, 3204) or ("Canon EOS REBEL T3", 4352, 2874) or
+        ("Canon EOS REBEL T4i", 5280, 3528) or ("Canon EOS REBEL T5i", 5280, 3528) or ("Canon PowerShot G11", 3744, 2784) or
+        ("Canon PowerShot G12", 3744, 2784) or ("Canon PowerShot G1 X", 4496, 3366) or ("Canon PowerShot G1 X Mark II", 4480, 3366) or
+        ("Canon PowerShot G7 X", 5632, 3710) or ("Canon PowerShot G9", 4104, 3048) or ("Canon PowerShot SX50 HS", 4176, 3062) or
+        ("Canon PowerShot SX60 HS", 4768, 3516)
+        => CfaPattern.Rggb,
         _ => CfaPattern.Unknown,
     };
 
