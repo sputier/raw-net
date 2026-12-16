@@ -5,6 +5,8 @@ change between minor versions.
 
 ## Unreleased
 
+## 0.2.0
+
 ### Added
 
 - Reading Canon CR2 files (part of #28): structure, metadata, previews and the decoding of the raw mosaic. `RawFile.Open`

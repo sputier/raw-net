@@ -11,7 +11,7 @@
   <!-- NuGet package. The version is the single source of the release. -->
   <PropertyGroup>
     <PackageId>Eleris.RawNet</PackageId>
-    <Version>0.1.0</Version>
+    <Version>0.2.0</Version>
     <Authors>Sébastien Putier</Authors>
     <Copyright>Copyright (c) 2026 Sébastien Putier</Copyright>
     <PackageLicenseExpression>MIT</PackageLicenseExpression>
