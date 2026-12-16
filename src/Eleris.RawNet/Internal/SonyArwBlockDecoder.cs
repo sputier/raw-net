@@ -167,7 +167,8 @@ internal static class SonyArwBlockDecoder
             }
             else
             {
-                int delta = position < 64
+                // With both extremes at one position the block has bits for 13 other pixels only: the last one has none and takes the smallest value.
+                int delta = position >= 128 ? 0 : position < 64
                     ? (int)(((low >> position) | (position > 64 - DeltaBits ? high << (64 - position) : 0)) & 0x7F)
                     : (int)((high >> (position - 64)) & 0x7F);
                 values[i] = Math.Min(min + (delta << shift), ValueMask);

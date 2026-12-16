@@ -259,6 +259,126 @@ public class SonyArwTests
     }
 
     [Fact]
+    public void A_block_with_equal_extreme_positions_reads_its_deltas_and_gives_the_last_pixel_the_smallest_value()
+    {
+        // Both extremes at the position 4: 15 pixels share the 14 deltas of the block, so the last one has no bits (and must not read the ones of another place).
+        byte[] block = new byte[16];
+        ulong header = 700UL | (100UL << 11) | (4UL << 22) | (4UL << 26);
+        BitConverter.TryWriteBytes(block.AsSpan(0, 4), (uint)header);
+        for (int k = 0; k < 14; k++)
+        {
+            int bit = 30 + (7 * k);
+            int delta = k + 1;
+            for (int b = 0; b < 7; b++)
+            {
+                if ((delta >> b & 1) != 0)
+                {
+                    block[(bit + b) >> 3] |= (byte)(1 << ((bit + b) & 7));
+                }
+            }
+        }
+
+        byte[] data = new byte[32];
+        block.CopyTo(data, 0);
+        byte[] file = SyntheticArw.Build(new SyntheticArwOptions { Width = 32, Height = 1, RawData = [data] });
+
+        using RawFile raw = Open(file);
+        ushort[] mosaic = DecodeAll(raw);
+
+        // 600 levels span: the deltas are in units of 8.
+        for (int i = 0; i < 16; i++)
+        {
+            int expected = i == 4 ? 700 : i == 15 ? 100 : 100 + ((i < 4 ? i + 1 : i) * 8);
+            Assert.Equal(SonyTone.Map(DefaultKnees, expected), mosaic[2 * i]);
+        }
+    }
+
+    [Fact]
+    public void Black_and_white_levels_in_other_units_than_the_samples_are_null()
+    {
+        // A 12 bit lossless file whose levels are written in 14 bit units.
+        byte[] file = SyntheticArw.Build(new SyntheticArwOptions { Format = SyntheticArwFormat.LosslessTiles, Width = 16, Height = 16, Precision = 12, BlackLevel = [512, 512, 512, 512], WhiteLevel = 16383, Values = new ushort[256] });
+
+        using RawFile raw = Open(file);
+
+        Assert.Equal(12, raw.Metadata.BitsPerSample);
+        Assert.Null(raw.Metadata.BlackLevel);
+        Assert.Null(raw.Metadata.WhiteLevel);
+    }
+
+    [Fact]
+    public void A_black_level_that_is_not_below_the_white_level_is_null()
+    {
+        using RawFile raw = Open(SyntheticArw.Build(new SyntheticArwOptions { BlackLevel = [512, 512, 512, 900], WhiteLevel = 900 }));
+
+        Assert.Null(raw.Metadata.BlackLevel);
+        Assert.Equal(900, raw.Metadata.WhiteLevel);
+    }
+
+    [Fact]
+    public void An_ISO_of_65535_means_not_known()
+    {
+        byte[] file = SyntheticArw.Build(new SyntheticArwOptions { Iso = 65535 });
+
+        using RawFile raw = Open(file);
+
+        Assert.Null(raw.Metadata.Iso);
+    }
+
+    [Fact]
+    public void A_crop_from_an_odd_corner_is_ignored_because_it_would_shift_the_pattern()
+    {
+        using RawFile raw = Open(SyntheticArw.Build(new SyntheticArwOptions { CropOrigin = [9, 2], CropSize = [40, 4] }));
+
+        Assert.Equal(new RawRectangle(0, 0, 64, 8), raw.Metadata.ActiveArea);
+    }
+
+    [Fact]
+    public void A_block_file_with_an_unknown_pattern_is_refused_as_a_lossless_one_is()
+    {
+        using RawFile raw = Open(SyntheticArw.Build(new SyntheticArwOptions { CfaPattern = [0, 0, 0, 0] }));
+
+        Assert.Throws<UnsupportedFormatException>(() => raw.Decode());
+    }
+
+    [Theory]
+    [InlineData("Sony")]
+    [InlineData("sony corporation")]
+    [InlineData("SONY CORPORATION")]
+    public void The_make_of_a_Sony_file_is_matched_whatever_its_case(string make)
+    {
+        using RawFile raw = Open(SyntheticArw.Build(new SyntheticArwOptions { Make = make }));
+
+        Assert.Equal(RawMediaTypes.SonyArw, raw.Metadata.MediaType);
+    }
+
+    [Fact]
+    public void A_DNG_made_by_Sony_is_read_as_a_DNG()
+    {
+        byte[] file = SyntheticDng.Build(new SyntheticDngOptions { Make = "SONY", Model = "ILCE-TEST" });
+
+        using RawFile raw = Open(file);
+
+        Assert.Equal(RawMediaTypes.AdobeDng, raw.Metadata.MediaType);
+    }
+
+    [Fact]
+    public void Decoding_twice_a_lossless_file_does_not_check_the_tiles_again()
+    {
+        byte[] file = SyntheticArw.Build(new SyntheticArwOptions { Format = SyntheticArwFormat.LosslessTiles, Width = 64, Height = 64, TileWidth = 16, TileHeight = 16 });
+        using RawFile raw = Open(file);
+        ushort[] buffer = new ushort[64 * 64];
+        raw.Decode(buffer);
+
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        raw.Decode(buffer);
+        long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+
+        // Without the cache, the 16 tile ranges are copied and sorted on every call.
+        Assert.True(allocated < 8_000, $"{allocated} bytes allocated");
+    }
+
+    [Fact]
     public void A_sample_above_the_range_of_14_bits_is_clamped()
     {
         ushort[] values = [.. Enumerable.Repeat((ushort)2047, 64)];

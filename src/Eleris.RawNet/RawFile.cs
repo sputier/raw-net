@@ -209,7 +209,13 @@ public sealed class RawFile : IDisposable, IAsyncDisposable
         RawMetadata metadata = Metadata;
         if (_structure.SonyArw is not null)
         {
-            SonyArwDecoder.Prepare(_structure);
+            // The tiles are checked once: the structure does not change.
+            if (!Volatile.Read(ref _rangesChecked))
+            {
+                SonyArwDecoder.Prepare(_structure);
+                Volatile.Write(ref _rangesChecked, true);
+            }
+
             return;
         }
 

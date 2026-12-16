@@ -164,6 +164,15 @@ internal static class SonyArwStructureReader
             offsetText = Text(reader, exif, OffsetTimeTag);
         }
 
+        // The levels are in the units of the decoded samples: a white level that does not fit them says the file counts in other units, so the black level is not trusted either; a black level must be below the white level.
+        int? white = ReadWhiteLevel(reader, raw, decodedBits);
+        bool unitsMismatch = Integer(reader, raw, WhiteLevelTag) is > 0 and long declared && white is null && declared >= (1L << decodedBits);
+        RawBlackLevel? black = unitsMismatch ? null : ReadBlackLevel(reader, raw, decodedBits);
+        if (black is { } bl && white is { } wl && Math.Max(Math.Max(bl.TopLeft, bl.TopRight), Math.Max(bl.BottomLeft, bl.BottomRight)) >= wl)
+        {
+            black = null;
+        }
+
         var metadata = new RawMetadata
         {
             MediaType = RawMediaTypes.SonyArw,
@@ -175,15 +184,16 @@ internal static class SonyArwStructureReader
             FocalLengthMillimetres = Rational(reader, exif, FocalLengthTag),
             FNumber = Rational(reader, exif, FNumberTag),
             ExposureTimeSeconds = Rational(reader, exif, ExposureTimeTag),
-            Iso = exif is not null && exif.TryGet(IsoTag, out IfdEntry isoEntry) && reader.TryReadInteger(isoEntry, 0, out long iso) && iso is > 0 and <= int.MaxValue ? (int)iso : null,
+            // 65535 is what some modes write for "not known, see another tag".
+            Iso = exif is not null && exif.TryGet(IsoTag, out IfdEntry isoEntry) && reader.TryReadInteger(isoEntry, 0, out long iso) && iso is > 0 and <= int.MaxValue and not 65535 ? (int)iso : null,
             CaptureDateTime = ParseDateTime(dateText),
             CaptureUtcOffset = ParseOffset(offsetText),
             ImageWidth = (int)width,
             ImageHeight = (int)height,
             ActiveArea = ReadActiveArea(reader, raw, (int)width, (int)height),
             WhiteBalance = pattern == CfaPattern.Rggb ? ReadWhiteBalance(reader, raw) : null,
-            BlackLevel = pattern == CfaPattern.Rggb ? ReadBlackLevel(reader, raw, decodedBits) : null,
-            WhiteLevel = ReadWhiteLevel(reader, raw, decodedBits),
+            BlackLevel = pattern == CfaPattern.Rggb ? black : null,
+            WhiteLevel = white,
             CfaPattern = pattern,
             BitsPerSample = decodedBits,
             Compression = Enum.IsDefined<RawCompression>((RawCompression)compression) ? (RawCompression)compression : RawCompression.Unknown,
@@ -212,10 +222,10 @@ internal static class SonyArwStructureReader
         }
     }
 
-    // The directories after the first one are chained: the next offset follows the entries.
+    // The directories after the first one are chained: the link to the next one follows the entries of each directory.
     private static void ReadChain(ByteSource source, TiffReader reader, List<Ifd> directories)
     {
-        // The chain starts after the entries of the first directory, whose position is where its value offsets begin: find it from the header.
+        // The first directory is where the header points; each link is read after the entries of the directory it ends.
         Span<byte> scratch = stackalloc byte[8];
         source.ReadExactly(reader.Origin, scratch);
         long position = reader.Origin + reader.ReadUInt32(scratch[4..]);
@@ -388,8 +398,9 @@ internal static class SonyArwStructureReader
             return whole;
         }
 
-        bool whole1 = x == Math.Floor(x) && y == Math.Floor(y) && w == Math.Floor(w) && h == Math.Floor(h);
-        bool fits = whole1 && x >= 0 && y >= 0 && w > 0 && h > 0 && x + w <= width && y + h <= height;
+        // Whole pixels, from an even corner so that the colour pattern keeps its phase in the crop.
+        bool integral = x == Math.Floor(x) && y == Math.Floor(y) && w == Math.Floor(w) && h == Math.Floor(h) && x % 2 == 0 && y % 2 == 0;
+        bool fits = integral && x >= 0 && y >= 0 && w > 0 && h > 0 && x + w <= width && y + h <= height;
         return fits ? new RawRectangle((int)x, (int)y, (int)w, (int)h) : whole;
     }
 

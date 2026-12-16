@@ -12,6 +12,11 @@ internal static class SonyArwDecoder
         {
             case SonyArwKind.Blocks:
                 // One strip of one byte per pixel (checked when the structure was read), in blocks of 32 pixels per group.
+                if (metadata.CfaPattern == CfaPattern.Unknown)
+                {
+                    throw new UnsupportedFormatException("The colour filter pattern of the raw image is not a 2 x 2 pattern of red, green and blue.");
+                }
+
                 if ((long)metadata.ImageWidth * metadata.ImageHeight > Array.MaxLength)
                 {
                     throw new UnsupportedFormatException("The raw image has more samples than an array can hold.");

@@ -50,6 +50,8 @@ internal sealed record SyntheticArwOptions
 
     public uint[]? CropSize { get; init; }
 
+    public ushort Iso { get; init; } = 400;
+
     public byte[] CfaPattern { get; init; } = [0, 1, 1, 2];
 
     public int TileWidth { get; init; } = 16;
@@ -117,7 +119,7 @@ internal static class SyntheticArw
         uint rawIfd = 0, exifIfd = 0, nextIfd = 0, preview0 = 0, preview1 = 0;
         uint[] dataOffsets = new uint[data.Length];
         var exif = new IfdBuilder();
-        exif.Rationals(33434, (1, 250)).Rationals(33437, (28, 10)).Shorts(34855, 400).Rationals(37386, (350, 10)).Text(36867, "2026:03:04 05:06:07").Text(36881, "+01:00").Text(42036, "Test lens").Text(42033, "SN-7");
+        exif.Rationals(33434, (1, 250)).Rationals(33437, (28, 10)).Shorts(34855, options.Iso).Rationals(37386, (350, 10)).Text(36867, "2026:03:04 05:06:07").Text(36881, "+01:00").Text(42036, "Test lens").Text(42033, "SN-7");
 
         var main = new IfdBuilder();
         main.Text(271, options.Make).Text(272, options.Model).Text(305, "ILCE-TEST v1.00").Text(306, "2026:03:04 05:06:07");
