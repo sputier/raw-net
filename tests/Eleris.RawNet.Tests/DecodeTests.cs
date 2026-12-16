@@ -5,9 +5,30 @@ namespace Eleris.RawNet.Tests;
 
 public class DecodeTests
 {
-    /// <summary>Packs samples the way an uncompressed raw image stores them: most significant bit first, each row on a byte boundary.</summary>
-    internal static byte[] Pack(ushort[] samples, int width, int bits)
+    /// <summary>
+    /// Stores samples the way an uncompressed raw image does: 14 bit samples as 16 bit words, in the byte order of the file; other
+    /// sizes packed, most significant bit first, each row on a byte boundary.
+    /// </summary>
+    internal static byte[] Pack(ushort[] samples, int width, int bits, bool bigEndian = false)
     {
+        if (bits == 14)
+        {
+            byte[] words = new byte[samples.Length * 2];
+            for (int i = 0; i < samples.Length; i++)
+            {
+                if (bigEndian)
+                {
+                    System.Buffers.Binary.BinaryPrimitives.WriteUInt16BigEndian(words.AsSpan(i * 2), samples[i]);
+                }
+                else
+                {
+                    System.Buffers.Binary.BinaryPrimitives.WriteUInt16LittleEndian(words.AsSpan(i * 2), samples[i]);
+                }
+            }
+
+            return words;
+        }
+
         int height = samples.Length / width;
         int rowBytes = ((width * bits) + 7) / 8;
         byte[] packed = new byte[rowBytes * height];
@@ -51,7 +72,7 @@ public class DecodeTests
             Compression = 1,
             BigEndian = bigEndian,
             ActiveArea = activeArea is null ? [0, 0, (ushort)width, (ushort)height] : [.. activeArea.Select(v => (ushort)v)],
-            RawStrip = Pack(samples, width, bits),
+            RawStrip = Pack(samples, width, bits, bigEndian),
         });
 
     [Theory]
@@ -163,7 +184,7 @@ public class DecodeTests
             Compression = RawCompression.Uncompressed,
             CompressionCode = 1,
         };
-        var structure = new RawStructure(metadata, strips, []);
+        var structure = new RawStructure(metadata, strips, []) { LittleEndian = true };
         ushort[] decoded = new ushort[width * height];
 
         UncompressedDecoder.Decode(ByteSource.FromMemory(file), structure, decoded, CancellationToken.None);
@@ -187,7 +208,10 @@ public class DecodeTests
                 CompressionCode = (int)compression,
             },
             strips,
-            []);
+            [])
+        {
+            LittleEndian = true,
+        };
 
     [Theory]
     [InlineData(1)]
@@ -242,7 +266,6 @@ public class DecodeTests
 
     [Theory]
     [InlineData(12)]
-    [InlineData(14)]
     [InlineData(13)]
     [InlineData(16)]
     public void Unpacking_matches_a_reading_bit_by_bit(int bits)
@@ -254,6 +277,95 @@ public class DecodeTests
         UncompressedDecoder.Unpack(packed, bits, samples);
 
         Assert.Equal(expected, samples);
+    }
+
+    [Fact]
+    public void Twelve_bit_samples_are_packed_three_bytes_for_two_most_significant_bit_first()
+    {
+        ushort[] samples = new ushort[4];
+
+        UncompressedDecoder.Unpack([0xAB, 0xCD, 0xEF, 0x01, 0x23, 0x45], 12, samples);
+
+        Assert.Equal(new ushort[] { 0xABC, 0xDEF, 0x012, 0x345 }, samples);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Fourteen_bit_samples_are_sixteen_bit_words_in_the_byte_order_of_the_file(bool bigEndian)
+    {
+        // Two samples: 0x1234 and 0x0ABC.
+        byte[] strip = bigEndian ? [0x12, 0x34, 0x0A, 0xBC] : [0x34, 0x12, 0xBC, 0x0A];
+        byte[] file = SyntheticNef.Build(new SyntheticNefOptions { RawWidth = 2, RawHeight = 1, BitsPerSample = 14, Compression = 1, BigEndian = bigEndian, ActiveArea = [0, 0, 2, 1], RawStrip = strip });
+        using RawFile raw = RawFile.Open(file);
+
+        Assert.Equal(new ushort[] { 0x1234, 0x0ABC }, raw.Decode().Mosaic.ToArray());
+    }
+
+    [Fact]
+    public void A_fourteen_bit_word_that_does_not_fit_in_fourteen_bits_is_reported_as_corrupt()
+    {
+        byte[] file = SyntheticNef.Build(new SyntheticNefOptions { RawWidth = 2, RawHeight = 1, BitsPerSample = 14, Compression = 1, ActiveArea = [0, 0, 2, 1], RawStrip = [0x00, 0x40, 0x00, 0x00] });
+        using RawFile raw = RawFile.Open(file);
+
+        Assert.Throws<CorruptRawFileException>(() => raw.Decode());
+    }
+
+    [Fact]
+    public void Fourteen_bit_samples_need_two_bytes_each_so_a_packed_size_is_refused()
+    {
+        // 16 x 8 samples of 14 bits packed would take 224 bytes; as words they need 256.
+        byte[] file = SyntheticNef.Build(new SyntheticNefOptions { RawWidth = 16, RawHeight = 8, BitsPerSample = 14, Compression = 1, ActiveArea = [0, 0, 16, 8], RawStrip = new byte[224] });
+        using RawFile raw = RawFile.Open(file);
+
+        Assert.Throws<CorruptRawFileException>(() => raw.Decode());
+    }
+
+    [Theory]
+    [InlineData("E5700", true)]
+    [InlineData("E8800", true)]
+    [InlineData("NIKON E8400", true)]
+    [InlineData("COOLPIX E8800", true)]
+    [InlineData("NIKON D800", false)]
+    [InlineData("NIKON Z 6", false)]
+    [InlineData("COOLPIX A", false)]
+    [InlineData("E", false)]
+    [InlineData("E12345", false)]
+    [InlineData("", false)]
+    public void The_bodies_that_store_two_fields_are_recognised_by_their_model(string model, bool expected) =>
+        Assert.Equal(expected, UncompressedDecoder.IsFieldSequential(model));
+
+    [Fact]
+    public void An_uncompressed_image_of_a_two_field_body_is_refused()
+    {
+        byte[] file = SyntheticNef.Build(new SyntheticNefOptions { Model = "E8800", RawWidth = 8, RawHeight = 4, BitsPerSample = 12, Compression = 1, ActiveArea = [0, 0, 8, 4], RawStrip = new byte[48] });
+        using RawFile raw = RawFile.Open(file);
+
+        Assert.Throws<UnsupportedFormatException>(() => raw.Decode());
+    }
+
+    [Theory]
+    [InlineData(12, 2)] // 12 bit samples stored as 16 bit words
+    [InlineData(14, 1)] // 14 bit samples packed (14 / 8 bytes each)
+    public void A_strip_size_that_fits_another_layout_is_refused_not_read_wrongly(int bits, int other)
+    {
+        const int width = 16, height = 64;
+        long bytes = other == 2 ? width * height * 2 : width * height * 14 / 8;
+        byte[] file = SyntheticNef.Build(new SyntheticNefOptions { RawWidth = width, RawHeight = height, BitsPerSample = bits, Compression = 1, ActiveArea = [0, 0, width, height], RawStrip = new byte[bytes] });
+        using RawFile raw = RawFile.Open(file);
+
+        Assert.ThrowsAny<RawException>(() => raw.Decode());
+    }
+
+    [Fact]
+    public void A_few_rows_of_padding_after_the_last_row_are_accepted()
+    {
+        ushort[] expected = RandomSamples(16 * 8, 12, 3);
+        byte[] strip = [.. Pack(expected, 16, 12), .. new byte[24 * 3]];
+        byte[] file = SyntheticNef.Build(new SyntheticNefOptions { RawWidth = 16, RawHeight = 8, BitsPerSample = 12, Compression = 1, ActiveArea = [0, 0, 16, 8], RawStrip = strip });
+        using RawFile raw = RawFile.Open(file);
+
+        Assert.Equal(expected, raw.Decode().Mosaic.ToArray());
     }
 
     [Fact]

@@ -9,12 +9,18 @@ internal readonly record struct ByteRange(long Offset, long Length);
 /// The start of the Nikon "linearization" record of the MakerNote (tag 0x96), which tells how the raw image is compressed: two
 /// version bytes, then the four starting values of the predictors.
 /// </summary>
-internal readonly record struct NikonCompressionHeader(byte Version0, byte Version1, ushort Predictor0, ushort Predictor1, ushort Predictor2, ushort Predictor3)
+/// <remarks>The lossy decoder reads the whole record (<c>RecordLength</c> bytes at <c>RecordOffset</c>, in the byte order of the MakerNote).</remarks>
+internal readonly record struct NikonCompressionHeader(byte Version0, byte Version1, ushort Predictor0, ushort Predictor1, ushort Predictor2, ushort Predictor3, long RecordOffset = 0, long RecordLength = 0, bool LittleEndian = true)
 {
     /// <summary>The first version byte of the lossless variant.</summary>
     public const byte LosslessVersion = 0x46;
 
+    /// <summary>The first version byte of the lossy variants.</summary>
+    public const byte LossyVersion = 0x44;
+
     public bool IsLossless => Version0 == LosslessVersion;
+
+    public bool IsLossy => Version0 == LossyVersion;
 }
 
 /// <summary>How the data of the raw image is cut: in strips (bands of whole rows) or in tiles.</summary>

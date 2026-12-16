@@ -28,6 +28,14 @@ change between minor versions.
   older variable length variant and the lossy compression throw `UnsupportedCompressionException`; a file with no mosaic throws
   `UnsupportedFormatException`. New public members: `RawMediaTypes.SonyArw`, `RawCompression.SonyArw`,
   `RawWhiteBalanceSource.SonyRawLevels`.
+- Decoding of the lossy variants of the Nikon compression, types 1 and 2, 12 and 14 bits, through `RawFile.Decode`: the
+  accumulated values of the stream are linearized with the curve of the compression record (the 683 points of type 1, and the
+  257 points of type 2 interpolated), so the samples are in linear units. The format facts it relies on are written in the
+  documentation of `NikonLossyDecoder`. Checked on 63 real files of many bodies (two more, truncated by a few bytes, are reported as damaged) (the stream ends at the end of its strip, every
+  sample is in range, the image is smooth and agrees with the embedded preview), by an encoder-decoder round trip on synthetic
+  files, with damaged files and with an allocation budget.
+- The black level of 12 bit files: the record of the MakerNote counts in 14 bit units, so a 12 bit black level is a quarter of
+  it (checked against the darkest samples of real files of several bodies); a value that is not a multiple of four is no black level.
 
 ### Changed
 
@@ -38,6 +46,16 @@ change between minor versions.
   camera files: 16 extra bits after a difference of category 16 (the standard writes none) and one more byte after the data of a
   scan. The mode that worked is tried first for the next strips or tiles of the file.
 - The doc of `RawMetadata.ActiveArea` no longer speaks of Nikon only.
+- Uncompressed 14 bit samples are read as 16 bit words in the byte order of the file, not packed: this is what the real files of
+  Nikon bodies hold (the packed reading, which had only been checked on synthetic files, gave noise). 12 bit samples stay packed,
+  most significant bit first, which the real files confirm.
+- The uncompressed raw images of the Coolpix bodies named E and a number, which store two fields (the even rows, then the odd
+  rows: the picture shows twice, squashed), are refused with an `UnsupportedFormatException` instead of being returned as a
+  mosaic whose rows are not the rows of the sensor.
+- The real-file tests accept a folder holding files from many bodies: files the library refuses are skipped, and what is decoded is
+  checked for range, smoothness and the end of the stream.
+- A compressed file whose MakerNote holds no compression record, or a variant the library does not know, is still refused with
+  an `UnsupportedCompressionException`.
 
 ## 0.1.0
 

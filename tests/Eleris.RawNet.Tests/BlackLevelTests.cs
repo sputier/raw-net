@@ -34,7 +34,7 @@ public class BlackLevelTests
     }
 
     [Theory]
-    [InlineData(12, 0, 1, 1, 2)]
+    [InlineData(12, 1, 0, 2, 1)]
     [InlineData(14, 1, 0, 2, 1)]
     [InlineData(14, 1, 2, 0, 1)]
     [InlineData(14, 2, 1, 1, 0)]
@@ -46,10 +46,30 @@ public class BlackLevelTests
     }
 
     [Fact]
+    public void The_record_counts_in_fourteen_bit_units_so_a_twelve_bit_black_level_is_a_quarter_of_it()
+    {
+        using RawFile raw = RawFile.Open(SyntheticNef.Build(new SyntheticNefOptions { BlackLevel = [1008, 1012, 400, 600], BitsPerSample = 12 }));
+
+        Assert.Equal(new RawBlackLevel(252, 253, 100, 150), raw.Metadata.BlackLevel);
+    }
+
+    [Theory]
+    [InlineData(1010)]
+    [InlineData(1)]
+    public void A_twelve_bit_record_that_is_not_a_multiple_of_four_is_no_black_level(int odd)
+    {
+        using RawFile raw = RawFile.Open(SyntheticNef.Build(new SyntheticNefOptions { BlackLevel = [1008, 1008, (ushort)odd, 1008], BitsPerSample = 12 }));
+
+        Assert.Null(raw.Metadata.BlackLevel);
+    }
+
+    [Fact]
     public void A_value_that_does_not_fit_the_samples_is_no_black_level()
     {
         using RawFile raw = RawFile.Open(SyntheticNef.Build(new SyntheticNefOptions { BlackLevel = [1008, 1008, 1008, 1 << 14], BitsPerSample = 14 }));
         Assert.Null(raw.Metadata.BlackLevel);
+        using RawFile twelve = RawFile.Open(SyntheticNef.Build(new SyntheticNefOptions { BlackLevel = [1008, 1008, 1008, 1 << 14], BitsPerSample = 12 }));
+        Assert.Null(twelve.Metadata.BlackLevel);
 
         using RawFile zero = RawFile.Open(SyntheticNef.Build(new SyntheticNefOptions { BlackLevel = [0, 16383, 0, 16383] }));
         Assert.Equal(new RawBlackLevel(0, 16383, 0, 16383), zero.Metadata.BlackLevel);
@@ -91,12 +111,29 @@ public class BlackLevelTests
         string[] files = [.. Directory.EnumerateFiles(directory!, "*.NEF")];
         Skip.If(files.Length == 0, "No .NEF file in RAWNET_SAMPLES_DIR.");
 
+        int checkedFiles = 0;
         foreach (string path in files)
         {
-            RawMetadata metadata = RawFile.ReadMetadata(path);
-            Assert.NotNull(metadata.BlackLevel);
-            RawBlackLevel level = metadata.BlackLevel.Value;
+            RawMetadata metadata;
+            try
+            {
+                metadata = RawFile.ReadMetadata(path);
+            }
+            catch (RawException)
+            {
+                continue;
+            }
+
+            // Not every body records one, and the library reads the record only for the layouts that were checked.
+            if (metadata.BlackLevel is not { } level)
+            {
+                continue;
+            }
+
             Assert.All(new[] { level.TopLeft, level.TopRight, level.BottomLeft, level.BottomRight }, v => Assert.InRange(v, 0, (1 << metadata.BitsPerSample) - 1));
+            checkedFiles++;
         }
+
+        Skip.If(checkedFiles == 0, "No file with a black level in RAWNET_SAMPLES_DIR.");
     }
 }
