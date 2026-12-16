@@ -45,6 +45,9 @@ internal sealed record RawStructure(RawMetadata Metadata, IReadOnlyList<ByteRang
     /// <summary>The table that maps a stored value to a linear one (DNG LinearizationTable), or null.</summary>
     public ushort[]? LinearizationTable { get; init; }
 
+    /// <summary>What a Sony ARW file says about its raw data, or null for any other format.</summary>
+    public SonyArwInfo? SonyArw { get; init; }
+
     /// <summary>Why the library cannot decode the samples whatever their compression (colour model, sample format, sample size), or null.</summary>
     public string? NotDecodableReason { get; init; }
 }
@@ -59,7 +62,7 @@ internal interface IRawStructureReader
     RawStructure Read(ByteSource source);
 }
 
-/// <summary>Reads the TIFF header and the first directory, then hands the file to the reader of its format: a DNGVersion tag makes it a DNG (even one converted from a NEF), anything else is read as a NEF.</summary>
+/// <summary>Reads the TIFF header and the first directory, then hands the file to the reader of its format: a DNGVersion tag makes it a DNG (even one converted from a NEF), a Make of Sony an ARW, anything else is read as a NEF.</summary>
 internal sealed class RawStructureReader : IRawStructureReader
 {
     private const ushort DngVersionTag = 50706;
@@ -72,9 +75,12 @@ internal sealed class RawStructureReader : IRawStructureReader
         if (TiffReader.TryReadHeader(source, 0, out TiffReader reader, out long firstDirectory))
         {
             Ifd main = reader.ReadIfd(firstDirectory);
-            return main.TryGet(DngVersionTag, out _)
-                ? DngStructureReader.Read(source, reader, main, firstDirectory)
-                : Nef.Read(source, reader, main);
+            if (main.TryGet(DngVersionTag, out _))
+            {
+                return DngStructureReader.Read(source, reader, main, firstDirectory);
+            }
+
+            return SonyArwStructureReader.IsSony(reader, main) ? SonyArwStructureReader.Read(source, reader, main) : Nef.Read(source, reader, main);
         }
 
         return Nef.Read(source);

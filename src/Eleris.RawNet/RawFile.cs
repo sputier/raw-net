@@ -3,7 +3,7 @@ using Eleris.RawNet.Internal;
 namespace Eleris.RawNet;
 
 /// <summary>
-/// An opened raw file (a Nikon NEF or an Adobe DNG). Opening reads only the structure of the file (a few small reads), never its pixels, so
+/// An opened raw file (a Nikon NEF, an Adobe DNG or a Sony ARW). Opening reads only the structure of the file (a few small reads), never its pixels, so
 /// <see cref="Metadata"/> is available at once. Dispose the file to release what it holds.
 /// </summary>
 /// <remarks>
@@ -207,6 +207,12 @@ public sealed class RawFile : IDisposable, IAsyncDisposable
     {
         ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed) != 0, this);
         RawMetadata metadata = Metadata;
+        if (_structure.SonyArw is not null)
+        {
+            SonyArwDecoder.Prepare(_structure);
+            return;
+        }
+
         if (_structure.IsDng)
         {
             if (_structure.NotDecodableReason is { } reason)
@@ -267,7 +273,11 @@ public sealed class RawFile : IDisposable, IAsyncDisposable
 
     private void DecodeSamples(Span<ushort> destination, CancellationToken cancellationToken)
     {
-        if (_structure.IsDng)
+        if (_structure.SonyArw is not null)
+        {
+            SonyArwDecoder.Decode(_source, _structure, destination, cancellationToken);
+        }
+        else if (_structure.IsDng)
         {
             if (Metadata.Compression == RawCompression.Jpeg)
             {

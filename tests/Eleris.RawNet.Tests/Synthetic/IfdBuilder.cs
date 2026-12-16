@@ -15,6 +15,9 @@ internal sealed class IfdBuilder(bool bigEndian = false)
         public int ByteLength => Count * TypeSize(Type);
     }
 
+    /// <summary>The position, from the start of the directory, of the 4 bytes that link it to the next directory.</summary>
+    public int LinkOffset => 2 + (12 * _entries.Count);
+
     /// <summary>The size of the directory with its out-of-line values; it does not depend on the values.</summary>
     public int Size => 2 + (12 * _entries.Count) + 4 + _entries.Sum(e => e.ByteLength > 4 ? Even(e.ByteLength) : 0);
 
