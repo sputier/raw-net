@@ -144,7 +144,7 @@ internal static class NikonLosslessDecoder
         }
     }
 
-    private static int MaxLengthOf(byte[] counts) => Array.FindLastIndex(counts, c => c > 0) + 1;
+    internal static int MaxLengthOf(byte[] counts) => Array.FindLastIndex(counts, c => c > 0) + 1;
 
     private static int MinBitsOf(byte[] counts, byte[] symbols)
     {
@@ -161,7 +161,7 @@ internal static class NikonLosslessDecoder
     }
 
     /// <summary>A lookup table indexed by the next <c>maxLength</c> bits: the length of the code in the high byte, its symbol in the low byte; zero for no code.</summary>
-    private static ushort[] BuildTable(byte[] counts, byte[] symbols, int maxLength)
+    internal static ushort[] BuildTable(byte[] counts, byte[] symbols, int maxLength)
     {
 
         ushort[] table = new ushort[1 << maxLength];
@@ -187,7 +187,7 @@ internal static class NikonLosslessDecoder
     }
 
     /// <summary>Reads bits, most significant first, from the strips through a buffer. Past the end of the data it supplies zeros.</summary>
-    private ref struct BitReader(StripStream stream, byte[] buffer)
+    internal ref struct BitReader(StripStream stream, byte[] buffer)
     {
         private ulong _bits;
         private int _held;

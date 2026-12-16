@@ -93,7 +93,10 @@ internal sealed class NefStructureReader : IRawStructureReader
                 header.Reader.ReadUInt16(bytes[2..]),
                 header.Reader.ReadUInt16(bytes[4..]),
                 header.Reader.ReadUInt16(bytes[6..]),
-                header.Reader.ReadUInt16(bytes[8..]));
+                header.Reader.ReadUInt16(bytes[8..]),
+                compressionEntry.ValueOffset,
+                compressionEntry.ByteLength,
+                header.Reader.LittleEndian);
         }
 
         var metadata = new RawMetadata
@@ -115,13 +118,13 @@ internal sealed class NefStructureReader : IRawStructureReader
             ImageHeight = raw.Height,
             ActiveArea = activeArea,
             WhiteBalance = ReadWhiteBalance(makerNote),
-            BlackLevel = raw.Pattern == CfaPattern.Rggb && raw.Bits == 14 ? ReadBlackLevel(makerNote, raw.Bits) : null,
+            BlackLevel = raw.Pattern == CfaPattern.Rggb && (raw.Bits is 12 or 14) ? ReadBlackLevel(makerNote, raw.Bits) : null,
             CfaPattern = raw.Pattern,
             BitsPerSample = raw.Bits,
             Compression = Enum.IsDefined<RawCompression>((RawCompression)raw.Compression) ? (RawCompression)raw.Compression : RawCompression.Unknown,
             CompressionCode = raw.Compression,
         };
-        return new RawStructure(metadata, raw.Strips, LargestFirst(previews), compression);
+        return new RawStructure(metadata, raw.Strips, LargestFirst(previews), compression) { LittleEndian = reader.LittleEndian };
     }
 
     private sealed record RawSubImage(int Width, int Height, int Bits, int Compression, CfaPattern Pattern, ByteRange[] Strips);
@@ -346,7 +349,7 @@ internal sealed class NefStructureReader : IRawStructureReader
         return new RawWhiteBalance(v[0], v[2], v[3], v[1], RawWhiteBalanceSource.NikonMakerNoteLevels);
     }
 
-    // Four values, one per photosite of the 2 x 2 pattern. Only asked for the layout that was checked on camera files (a red, green, green, blue pattern and 14 bit samples): for another pattern the order of the values (by colour or by position) and for another depth their scale are not established; a missing, short or implausible record is no black level.
+    // Four values, one per photosite of the 2 x 2 pattern. Only asked for the layout that was checked on camera files (a red, green, green, blue pattern and 12 or 14 bit samples; the record counts in 14 bit units): for another pattern the order of the values (by colour or by position) and for another depth their scale are not established; a missing, short or implausible record is no black level.
     private static RawBlackLevel? ReadBlackLevel((TiffReader Reader, Ifd Directory)? note, int bits)
     {
         if (note is not { } n || !n.Directory.TryGet(NikonBlackLevelTag, out IfdEntry entry) || entry.Count != 4)
@@ -357,12 +360,12 @@ internal sealed class NefStructureReader : IRawStructureReader
         Span<int> v = stackalloc int[4];
         for (int i = 0; i < 4; i++)
         {
-            if (!n.Reader.TryReadInteger(entry, i, out long value) || value < 0 || value >= (1L << bits))
+            if (!n.Reader.TryReadInteger(entry, i, out long value) || value < 0 || value >= (1L << 14) || (bits == 12 && value % 4 != 0))
             {
                 return null;
             }
 
-            v[i] = (int)value;
+            v[i] = (int)(bits == 12 ? value / 4 : value);
         }
 
         return new RawBlackLevel(v[0], v[1], v[2], v[3]);

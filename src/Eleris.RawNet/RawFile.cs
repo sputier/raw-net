@@ -84,7 +84,7 @@ public sealed class RawFile : IDisposable, IAsyncDisposable
     /// <summary>Decodes the raw image into a new array.</summary>
     /// <param name="cancellationToken">Cancels the decoding.</param>
     /// <returns>The mosaic and what describes it.</returns>
-    /// <exception cref="UnsupportedCompressionException">The samples use a compression the library does not decode yet (a DNG with lossy JPEG or deflate samples, for instance).</exception>
+    /// <exception cref="UnsupportedCompressionException">The samples use a compression the library does not decode yet (a DNG with lossy JPEG or deflate samples, a Nikon small raw or high efficiency file, for instance).</exception>
     /// <exception cref="UnsupportedFormatException">The samples have a size the library does not decode (for a NEF 12 and 14 bits are, for a DNG 8 to 16 bits), or the DNG image is not a one-sample mosaic of unsigned integers (a LinearRaw image, several samples per pixel, floating point samples).</exception>
     /// <exception cref="CorruptRawFileException">The strips or tiles of the raw image are too short for the image.</exception>
     /// <exception cref="ObjectDisposedException">The file is disposed.</exception>
@@ -104,7 +104,7 @@ public sealed class RawFile : IDisposable, IAsyncDisposable
     /// <param name="cancellationToken">Cancels the decoding.</param>
     /// <returns>The number of samples written.</returns>
     /// <exception cref="ArgumentException"><paramref name="destination"/> is too small.</exception>
-    /// <exception cref="UnsupportedCompressionException">The samples use a compression the library does not decode yet (a DNG with lossy JPEG or deflate samples, for instance).</exception>
+    /// <exception cref="UnsupportedCompressionException">The samples use a compression the library does not decode yet (a DNG with lossy JPEG or deflate samples, a Nikon small raw or high efficiency file, for instance).</exception>
     /// <exception cref="UnsupportedFormatException">The samples have a size the library does not decode (for a NEF 12 and 14 bits are, for a DNG 8 to 16 bits), or the DNG image is not a one-sample mosaic of unsigned integers (a LinearRaw image, several samples per pixel, floating point samples).</exception>
     /// <exception cref="CorruptRawFileException">The strips or tiles of the raw image are too short for the image.</exception>
     /// <exception cref="ObjectDisposedException">The file is disposed.</exception>
@@ -250,31 +250,52 @@ public sealed class RawFile : IDisposable, IAsyncDisposable
             return;
         }
 
+        long? minimumBytes = null;
         if (metadata.Compression == RawCompression.NikonCompressed)
         {
-            if (_structure.CompressionHeader is not { IsLossless: true })
+            if (_structure.CompressionHeader is not { } header)
             {
                 throw new UnsupportedCompressionException(metadata.CompressionCode, "Nikon compressed, variant not decoded");
             }
 
-            if (!NikonLosslessDecoder.IsSupported(metadata.BitsPerSample))
+            if (header.IsLossless && !NikonLosslessDecoder.IsSupported(metadata.BitsPerSample))
             {
                 throw new UnsupportedFormatException($"Lossless compressed samples of {metadata.BitsPerSample} bits are not decoded (12 and 14 bits are).");
+            }
+
+            if (header.IsLossless)
+            {
+                minimumBytes = NikonLosslessDecoder.MinimumBytes(metadata.ImageWidth, metadata.ImageHeight, metadata.BitsPerSample);
+            }
+            else if (NikonLossyDecoder.IsSupported(header, metadata.BitsPerSample))
+            {
+                minimumBytes = NikonLossyDecoder.MinimumBytes(metadata.ImageWidth, metadata.ImageHeight, metadata.BitsPerSample);
+            }
+            else
+            {
+                throw new UnsupportedCompressionException(metadata.CompressionCode, "Nikon compressed, variant not decoded");
             }
         }
         else if (metadata.Compression == RawCompression.Uncompressed)
         {
+            if (UncompressedDecoder.IsFieldSequential(metadata.Model))
+            {
+                throw new UnsupportedFormatException("This body stores its uncompressed raw image as two fields (even rows, then odd rows), which the library does not reorder.");
+            }
+
             if (!UncompressedDecoder.IsSupported(metadata.BitsPerSample))
             {
                 throw new UnsupportedFormatException($"Uncompressed samples of {metadata.BitsPerSample} bits are not decoded (12 and 14 bits are).");
             }
+
+            UncompressedDecoder.CheckLayoutFits(_structure);
         }
         else
         {
             throw new UnsupportedCompressionException(metadata.CompressionCode, null);
         }
 
-        UncompressedDecoder.CheckStrips(_structure, metadata.Compression == RawCompression.Uncompressed ? null : NikonLosslessDecoder.MinimumBytes(metadata.ImageWidth, metadata.ImageHeight, metadata.BitsPerSample));
+        UncompressedDecoder.CheckStrips(_structure, minimumBytes);
     }
 
     private void DecodeSamples(Span<ushort> destination, CancellationToken cancellationToken)
@@ -296,7 +317,15 @@ public sealed class RawFile : IDisposable, IAsyncDisposable
         }
         else if (Metadata.Compression == RawCompression.NikonCompressed)
         {
-            NikonLosslessDecoder.Decode(_source, _structure, _structure.CompressionHeader!.Value, destination, cancellationToken);
+            NikonCompressionHeader header = _structure.CompressionHeader!.Value;
+            if (header.IsLossy)
+            {
+                NikonLossyDecoder.Decode(_source, _structure, header, destination, cancellationToken);
+            }
+            else
+            {
+                NikonLosslessDecoder.Decode(_source, _structure, header, destination, cancellationToken);
+            }
         }
         else
         {

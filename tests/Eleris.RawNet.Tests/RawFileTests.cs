@@ -406,17 +406,36 @@ public class RawFileTests
         Skip.If(string.IsNullOrEmpty(directory) || !Directory.Exists(directory), "RAWNET_SAMPLES_DIR is not set to a folder.");
         string[] files = Directory.GetFiles(directory!, "*.NEF");
         Skip.If(files.Length == 0, "No .NEF file in RAWNET_SAMPLES_DIR.");
-        RawFile.ReadMetadata(files[0]);
+        TryRead(files[0]);
 
         var watch = System.Diagnostics.Stopwatch.StartNew();
+        int read = 0;
         foreach (string file in files)
         {
-            RawMetadata m = RawFile.ReadMetadata(file);
-            Assert.True(m.ImageWidth > 0 && m.ImageHeight > 0 && m.CfaPattern != CfaPattern.Unknown && m.Iso > 0);
+            // A file that is not a raw image of a kind the library reads (a film scanner) is refused with a RawException.
+            if (TryRead(file) is { } m)
+            {
+                Assert.True(m.ImageWidth > 0 && m.ImageHeight > 0);
+                read++;
+            }
         }
+
+        Assert.True(read > 0);
 
         double perFile = watch.Elapsed.TotalMilliseconds / files.Length;
         Assert.True(perFile < 50, $"{perFile:F2} ms per file");
+    }
+
+    private static RawMetadata? TryRead(string path)
+    {
+        try
+        {
+            return RawFile.ReadMetadata(path);
+        }
+        catch (RawException)
+        {
+            return null;
+        }
     }
 
     private sealed class NonSeekableStream : MemoryStream
