@@ -1,11 +1,11 @@
 # Eleris.RawNet
 
-A pure managed .NET library to read the raw files of digital cameras. The supported formats are the **Nikon NEF** of the
-Z 6, the **Adobe DNG** (uncompressed and lossless JPEG samples) and the **Sony ARW** (the block compression and the lossless compression) and the **Canon CR2**: metadata without decoding any pixel, the embedded JPEG preview, and the raw sensor mosaic with what is needed to process
+A pure managed .NET library to read the raw files of digital cameras. The supported formats are the **Nikon NEF** (the Z 6 and many
+other bodies), the **Adobe DNG** (uncompressed and lossless JPEG samples), the **Sony ARW** (the block compression and the lossless compression) and the **Canon CR2**: metadata without decoding any pixel, the embedded JPEG preview, and the raw sensor mosaic with what is needed to process
 it (colour filter pattern, active area, black level, as-shot white balance). The sister library of
 [Eleris.FitsNet](https://github.com/sputier/fits-net) and [Eleris.TiffNet](https://github.com/sputier/tiff-net).
 
-**Status: first release (0.1.0).** The API is not stable before 1.0. The roadmap is in the
+**Status: 0.2.0.** The API is not stable before 1.0. The roadmap is in the
 [issues](https://github.com/sputier/raw-net/issues).
 
 Targets: net10.0, no dependency, no native code, compatible with trimming and NativeAOT.
