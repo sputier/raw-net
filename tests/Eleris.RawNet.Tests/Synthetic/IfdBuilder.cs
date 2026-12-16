@@ -6,7 +6,7 @@ namespace Eleris.RawNet.Tests.Synthetic;
 /// <summary>Builds one little-endian TIFF directory, with the values that do not fit in the entry stored right after it.</summary>
 internal sealed class IfdBuilder(bool bigEndian = false)
 {
-    private const int ByteType = 1, AsciiType = 2, ShortType = 3, LongType = 4, RationalType = 5, UndefinedType = 7, SignedRationalType = 10;
+    private const int ByteType = 1, AsciiType = 2, ShortType = 3, LongType = 4, RationalType = 5, UndefinedType = 7, SignedShortType = 8, SignedRationalType = 10;
 
     private readonly List<Entry> _entries = [];
 
@@ -37,6 +37,17 @@ internal sealed class IfdBuilder(bool bigEndian = false)
         for (int i = 0; i < values.Length; i++)
         {
             Put16(bytes.AsSpan(i * 2), values[i]);
+        }
+
+        return bytes;
+    });
+
+    public IfdBuilder SignedShorts(int tag, params short[] values) => Add(tag, SignedShortType, values.Length, () =>
+    {
+        byte[] bytes = new byte[values.Length * 2];
+        for (int i = 0; i < values.Length; i++)
+        {
+            Put16(bytes.AsSpan(i * 2), (ushort)values[i]);
         }
 
         return bytes;
@@ -155,7 +166,7 @@ internal sealed class IfdBuilder(bool bigEndian = false)
     private static int TypeSize(int type) => type switch
     {
         ByteType or AsciiType or UndefinedType => 1,
-        ShortType => 2,
+        ShortType or SignedShortType => 2,
         LongType => 4,
         RationalType or SignedRationalType => 8,
         _ => throw new ArgumentOutOfRangeException(nameof(type)),

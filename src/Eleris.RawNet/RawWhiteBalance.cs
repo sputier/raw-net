@@ -14,6 +14,9 @@ public enum RawWhiteBalanceSource
 
     /// <summary>The multipliers the camera recorded in plain form in the directory of the raw image of a Sony ARW file (tag 0x7313), in 1/1024 units.</summary>
     SonyRawLevels = 3,
+
+    /// <summary>The as-shot levels of the ColorData record of the Canon MakerNote, divided by the green level.</summary>
+    CanonColorData = 4,
 }
 
 /// <summary>

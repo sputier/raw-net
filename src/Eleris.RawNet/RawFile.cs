@@ -3,7 +3,7 @@ using Eleris.RawNet.Internal;
 namespace Eleris.RawNet;
 
 /// <summary>
-/// An opened raw file (a Nikon NEF, an Adobe DNG or a Sony ARW). Opening reads only the structure of the file (a few small reads), never its pixels, so
+/// An opened raw file (a Nikon NEF, an Adobe DNG, a Sony ARW or a Canon CR2). Opening reads only the structure of the file (a few small reads), never its pixels, so
 /// <see cref="Metadata"/> is available at once. Dispose the file to release what it holds.
 /// </summary>
 /// <remarks>
@@ -37,7 +37,7 @@ public sealed class RawFile : IDisposable, IAsyncDisposable
     /// <summary>What the file says about the shot and about its raw image.</summary>
     public RawMetadata Metadata => _structure.Metadata;
 
-    /// <summary>The JPEG previews the library finds in the file (in its sub-directories and, for a NEF, in the Nikon MakerNote) that lie entirely inside it, from the largest to the smallest in bytes; empty if there is none.</summary>
+    /// <summary>The JPEG previews the library finds in the file (in its directories and sub-directories and, for a NEF, in the Nikon MakerNote) that lie entirely inside it, from the largest to the smallest in bytes; empty if there is none.</summary>
     public IReadOnlyList<RawPreview> Previews { get; }
 
     /// <summary>Reads the largest JPEG preview of the file.</summary>
@@ -85,8 +85,8 @@ public sealed class RawFile : IDisposable, IAsyncDisposable
     /// <param name="cancellationToken">Cancels the decoding.</param>
     /// <returns>The mosaic and what describes it.</returns>
     /// <exception cref="UnsupportedCompressionException">The samples use a compression the library does not decode yet (a DNG with lossy JPEG or deflate samples, a Nikon small raw or high efficiency file, for instance).</exception>
-    /// <exception cref="UnsupportedFormatException">The samples have a size the library does not decode (for a NEF 12 and 14 bits are, for a DNG 8 to 16 bits), or the DNG image is not a one-sample mosaic of unsigned integers (a LinearRaw image, several samples per pixel, floating point samples).</exception>
-    /// <exception cref="CorruptRawFileException">The strips or tiles of the raw image are too short for the image.</exception>
+    /// <exception cref="UnsupportedFormatException">The samples have a size the library does not decode (for a NEF 12 and 14 bits are, for a DNG 8 to 16 bits), or the DNG image is not a one-sample mosaic of unsigned integers (a LinearRaw image, several samples per pixel, floating point samples), or the CR2 image is an sRAW or mRAW (YCbCr) one.</exception>
+    /// <exception cref="CorruptRawFileException">The strips or tiles of the raw image are too short for the image, or the JPEG stream of a CR2 is damaged.</exception>
     /// <exception cref="ObjectDisposedException">The file is disposed.</exception>
     /// <exception cref="OperationCanceledException">The decoding was cancelled.</exception>
     /// <remarks>For a DNG, the linearization table of the file is applied to the samples (a stored value beyond the end of the table takes its last entry), so that the black and white levels are in the units of the samples returned. The OpcodeLists of the file (such as lens shading maps) are not applied, and nothing else is: no black level subtraction, no scaling, no white balance. The whole raw image is returned, margins included: <see cref="RawMetadata.ActiveArea"/> tells which part holds the picture (for a DNG, the default crop placed in the image; the masked and margin pixels lie outside it). The array of a full-frame image is tens of megabytes; to decode many images, use <see cref="Decode(Span{ushort}, CancellationToken)"/> with a buffer you reuse.</remarks>
@@ -105,8 +105,8 @@ public sealed class RawFile : IDisposable, IAsyncDisposable
     /// <returns>The number of samples written.</returns>
     /// <exception cref="ArgumentException"><paramref name="destination"/> is too small.</exception>
     /// <exception cref="UnsupportedCompressionException">The samples use a compression the library does not decode yet (a DNG with lossy JPEG or deflate samples, a Nikon small raw or high efficiency file, for instance).</exception>
-    /// <exception cref="UnsupportedFormatException">The samples have a size the library does not decode (for a NEF 12 and 14 bits are, for a DNG 8 to 16 bits), or the DNG image is not a one-sample mosaic of unsigned integers (a LinearRaw image, several samples per pixel, floating point samples).</exception>
-    /// <exception cref="CorruptRawFileException">The strips or tiles of the raw image are too short for the image.</exception>
+    /// <exception cref="UnsupportedFormatException">The samples have a size the library does not decode (for a NEF 12 and 14 bits are, for a DNG 8 to 16 bits), or the DNG image is not a one-sample mosaic of unsigned integers (a LinearRaw image, several samples per pixel, floating point samples), or the CR2 image is an sRAW or mRAW (YCbCr) one.</exception>
+    /// <exception cref="CorruptRawFileException">The strips or tiles of the raw image are too short for the image, or the JPEG stream of a CR2 is damaged.</exception>
     /// <exception cref="ObjectDisposedException">The file is disposed.</exception>
     /// <exception cref="OperationCanceledException">The decoding was cancelled.</exception>
     /// <remarks>The whole raw image is written, margins included (see <see cref="RawMetadata.ActiveArea"/>; for a DNG, the linearization table is applied as for <see cref="Decode(CancellationToken)"/>). When the decoding fails, <paramref name="destination"/> may be partly written. Disposing the file during a decoding is not supported.</remarks>
@@ -219,6 +219,17 @@ public sealed class RawFile : IDisposable, IAsyncDisposable
             return;
         }
 
+        if (_structure.IsCr2)
+        {
+            // Everything that bounds the decoding (the sizes against the strip) was checked when the file was opened.
+            if (_structure.NotDecodableReason is { } cr2Reason)
+            {
+                throw new UnsupportedFormatException(cr2Reason);
+            }
+
+            return;
+        }
+
         if (_structure.IsDng)
         {
             if (_structure.NotDecodableReason is { } reason)
@@ -303,6 +314,10 @@ public sealed class RawFile : IDisposable, IAsyncDisposable
         if (_structure.SonyArw is not null)
         {
             SonyArwDecoder.Decode(_source, _structure, destination, cancellationToken);
+        }
+        else if (_structure.IsCr2)
+        {
+            _ = Cr2Decoder.Decode(_source, _structure, destination, cancellationToken);
         }
         else if (_structure.IsDng)
         {

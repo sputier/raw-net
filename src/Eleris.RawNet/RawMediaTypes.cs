@@ -1,6 +1,6 @@
 namespace Eleris.RawNet;
 
-/// <summary>The media types of the formats the library reads. A NEF, a DNG or an ARW is TIFF based but is not an <c>image/tiff</c>.</summary>
+/// <summary>The media types of the formats the library reads. A NEF, a DNG, an ARW or a CR2 is TIFF based but is not an <c>image/tiff</c>.</summary>
 public static class RawMediaTypes
 {
     /// <summary>The media type of a Nikon NEF file.</summary>
@@ -11,4 +11,7 @@ public static class RawMediaTypes
 
     /// <summary>The media type of a Sony ARW file.</summary>
     public const string SonyArw = "image/x-sony-arw";
+
+    /// <summary>The media type of a Canon CR2 file.</summary>
+    public const string CanonCr2 = "image/x-canon-cr2";
 }

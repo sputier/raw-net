@@ -9,6 +9,9 @@ public enum RawCompression
     /// <summary>The samples are stored as they are.</summary>
     Uncompressed = 1,
 
+    /// <summary>The old-style JPEG of TIFF (compression code 6). In a Canon CR2 file the raw samples use the lossless JPEG of ITU T.81 (process 14, Huffman coding), cut in slices.</summary>
+    OldJpeg = 6,
+
     /// <summary>JPEG (TIFF compression code 7). In a DNG file the raw samples use the lossless JPEG of ITU T.81 (process 14, Huffman coding); the tiles of a lossless Sony ARW file use it too. The library decodes it for a DNG and for a Sony ARW.</summary>
     Jpeg = 7,
 
