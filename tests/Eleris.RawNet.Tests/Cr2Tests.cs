@@ -111,7 +111,7 @@ public class Cr2Tests
     }
 
     [Fact]
-    public void The_pattern_is_unknown_for_a_raw_size_that_was_not_checked_on_files()
+    public void The_pattern_is_unknown_for_a_body_that_was_not_checked_on_files()
     {
         using RawFile file = Open();
 
@@ -119,14 +119,18 @@ public class Cr2Tests
     }
 
     [Theory]
-    [InlineData(5344, 3516, CfaPattern.Gbrg)]
-    [InlineData(4160, 3124, CfaPattern.Gbrg)]
-    [InlineData(5280, 3528, CfaPattern.Rggb)]
-    [InlineData(3516, 2328, CfaPattern.Rggb)]
-    [InlineData(5344, 3517, CfaPattern.Unknown)]
-    [InlineData(64, 40, CfaPattern.Unknown)]
-    public void The_pattern_depends_on_the_size_of_the_raw_image(int width, int height, CfaPattern expected) =>
-        Assert.Equal(expected, Cr2StructureReader.PatternOfSize(width, height));
+    [InlineData("Canon EOS REBEL T3i", 5344, 3516, CfaPattern.Gbrg)]
+    [InlineData("Canon PowerShot S100", 4160, 3124, CfaPattern.Gbrg)]
+    [InlineData("Canon EOS 6D", 5568, 3708, CfaPattern.Rggb)]
+    [InlineData("Canon EOS DIGITAL REBEL XT", 3516, 2328, CfaPattern.Rggb)]
+    [InlineData("Canon EOS 6D", 5568, 3709, CfaPattern.Unknown)]
+    [InlineData("Canon EOS 6D Mark II", 5568, 3708, CfaPattern.Unknown)]
+    [InlineData("Canon EOS 1100D", 4352, 2874, CfaPattern.Unknown)]
+    [InlineData("Canon EOS 550D", 5344, 3516, CfaPattern.Unknown)]
+    [InlineData(null, 5568, 3708, CfaPattern.Unknown)]
+    [InlineData("Canon EOS Test", 64, 40, CfaPattern.Unknown)]
+    public void The_pattern_depends_on_the_body_and_the_size_of_the_raw_image(string? model, int width, int height, CfaPattern expected) =>
+        Assert.Equal(expected, Cr2StructureReader.PatternOf(model, width, height));
 
     [Fact]
     public void The_white_balance_is_read_from_the_as_shot_levels_divided_by_the_green()
@@ -144,12 +148,12 @@ public class Cr2Tests
     [Fact]
     public void Two_different_greens_are_kept_apart_and_the_unit_is_their_mean()
     {
-        using RawFile file = Open(new SyntheticCr2Options { ColorData = SyntheticCr2.ColorDataOf(2000, 1000, 1040, 1500) });
+        using RawFile file = Open(new SyntheticCr2Options { ColorData = SyntheticCr2.ColorDataOf(2000, 1010, 1030, 1500) });
 
         RawWhiteBalance wb = Assert.NotNull(file.Metadata.WhiteBalance);
         Assert.Equal(2000 / 1020.0, wb.Red, 9);
-        Assert.Equal(1000 / 1020.0, wb.Green1, 9);
-        Assert.Equal(1040 / 1020.0, wb.Green2, 9);
+        Assert.Equal(1010 / 1020.0, wb.Green1, 9);
+        Assert.Equal(1030 / 1020.0, wb.Green2, 9);
     }
 
     [Theory]
@@ -165,15 +169,90 @@ public class Cr2Tests
     }
 
     [Theory]
-    [InlineData(8)]
-    [InlineData(12)]
-    [InlineData(16)]
-    [InlineData(0)]
-    public void A_layout_that_was_not_checked_on_files_gives_no_white_balance(short version)
+    [InlineData(8, 1313)]
+    [InlineData(12, 1313)]
+    [InlineData(16, 1313)]
+    [InlineData(0, 1313)]
+    [InlineData(10, 1314)]
+    [InlineData(10, 674)]
+    [InlineData(2, 1313)]
+    public void A_pair_of_version_and_size_that_was_not_seen_on_files_gives_no_white_balance(short version, int count)
     {
-        short[] data = SyntheticCr2.ColorDataOf(2048, 1024, 1024, 1536);
+        short[] data = new short[count];
+        data[63] = 2048;
+        data[64] = data[65] = 1024;
+        data[66] = 1536;
         data[0] = version;
         using RawFile file = Open(new SyntheticCr2Options { ColorData = data });
+
+        Assert.Null(file.Metadata.WhiteBalance);
+    }
+
+    [Theory]
+    [InlineData(674, 2, 63)]
+    [InlineData(692, 3, 63)]
+    [InlineData(796, 1, 63)]
+    [InlineData(1227, 5, 63)]
+    [InlineData(1250, 6, 63)]
+    [InlineData(1251, 7, 63)]
+    [InlineData(1273, 10, 63)]
+    [InlineData(1275, 10, 63)]
+    [InlineData(1312, 10, 63)]
+    [InlineData(1313, 10, 63)]
+    [InlineData(1337, 7, 63)]
+    [InlineData(1338, 7, 63)]
+    [InlineData(1346, 9, 63)]
+    [InlineData(1353, 14, 63)]
+    [InlineData(1506, 11, 63)]
+    [InlineData(1592, 13, 63)]
+    [InlineData(1602, 15, 63)]
+    [InlineData(582, 1164, 25)]
+    [InlineData(5120, -3, 71)]
+    public void Every_pair_of_version_and_size_seen_on_files_has_its_levels_at_its_index(int count, short version, int index)
+    {
+        short[] data = new short[count];
+        data[0] = version;
+        data[index] = 2000;
+        data[index + 1] = data[index + 2] = 1000;
+        data[index + 3] = 1500;
+        using RawFile file = Open(new SyntheticCr2Options { ColorData = data });
+
+        RawWhiteBalance wb = Assert.NotNull(file.Metadata.WhiteBalance);
+        Assert.Equal(2.0, wb.Red);
+        Assert.Equal(1.5, wb.Blue);
+        Assert.Equal(RawWhiteBalanceSource.CanonColorData, wb.Source);
+    }
+
+    [Theory]
+    [InlineData(1000, 1030)]
+    [InlineData(1024, 1100)]
+    [InlineData(900, 1024)]
+    public void Greens_that_differ_by_more_than_two_percent_give_no_white_balance(short green1, short green2)
+    {
+        short[] data = SyntheticCr2.ColorDataOf(2048, green1, green2, 1536);
+        using RawFile file = Open(new SyntheticCr2Options { ColorData = data });
+
+        Assert.Null(file.Metadata.WhiteBalance);
+    }
+
+    [Fact]
+    public void Greens_that_differ_by_a_little_are_accepted()
+    {
+        using RawFile file = Open(new SyntheticCr2Options { ColorData = SyntheticCr2.ColorDataOf(2048, 1018, 1020, 1536) });
+
+        Assert.NotNull(file.Metadata.WhiteBalance);
+    }
+
+    [Fact]
+    public void A_record_of_an_unlisted_size_that_ends_right_after_the_levels_gives_no_white_balance()
+    {
+        short[] data = new short[674];
+        data[0] = 2;
+        data[63] = 2048;
+        data[64] = data[65] = 1024;
+        data[66] = 1536;
+        // The same layout cut right after the blue level.
+        using RawFile file = Open(new SyntheticCr2Options { ColorData = data[..67] });
 
         Assert.Null(file.Metadata.WhiteBalance);
     }
@@ -182,6 +261,7 @@ public class Cr2Tests
     public void A_ColorData_too_short_for_its_layout_gives_no_white_balance()
     {
         short[] data = SyntheticCr2.ColorDataOf(2048, 1024, 1024, 1536)[..66];
+        data[0] = 2;
         using RawFile file = Open(new SyntheticCr2Options { ColorData = data });
 
         Assert.Null(file.Metadata.WhiteBalance);
@@ -191,6 +271,7 @@ public class Cr2Tests
     public void The_old_layout_of_582_values_has_its_levels_at_25()
     {
         short[] data = new short[582];
+        data[0] = 1164;
         data[25] = 1774;
         data[26] = 1144;
         data[27] = 1144;
@@ -287,6 +368,85 @@ public class Cr2Tests
 
         Assert.Equal(64, file.Metadata.ImageWidth);
         Assert.Equal(expected, Decode(file));
+    }
+
+    [Theory]
+    [InlineData(new ushort[] { 3, 16, 16 })]
+    [InlineData(new ushort[] { 2, 20, 24 })]
+    [InlineData(new ushort[] { 1, 4, 60 })]
+    public void Four_components_with_slices_of_any_widths_are_put_back(ushort[] slices)
+    {
+        ushort[] expected = SyntheticCr2.DefaultSamples(64, 24, 14);
+        using RawFile file = Open(new SyntheticCr2Options { Components = 4, Height = 24, Slices = slices, Samples = expected });
+
+        Assert.Equal(expected, Decode(file));
+    }
+
+    [Fact]
+    public void The_slices_tag_may_be_written_with_LONG_values()
+    {
+        ushort[] expected = SyntheticCr2.DefaultSamples(64, 40, 14);
+        using RawFile file = Open(new SyntheticCr2Options { Slices = [2, 24, 16], SlicesAsLong = [2, 24, 16], Samples = expected });
+
+        Assert.Equal(expected, Decode(file));
+    }
+
+    [Theory]
+    [InlineData(new uint[] { 4294967295, 4294967295, 5 })]
+    [InlineData(new uint[] { 2147483648, 4294967295, 64 })]
+    [InlineData(new uint[] { 1, 4294967295, 64 })]
+    [InlineData(new uint[] { 65536, 65536, 64 })]
+    [InlineData(new uint[] { 1, 70000, 70000 })]
+    public void Large_LONG_values_in_the_slices_tag_are_refused_without_overflow(uint[] values)
+    {
+        byte[] stream = LosslessJpegEncoder.Encode(SyntheticCr2.DefaultSamples(64, 40, 14), 32, 40, 2, 14);
+
+        Assert.Throws<CorruptRawFileException>(() => Open(new SyntheticCr2Options { Slices = null, SlicesAsLong = values, RawStream = stream }));
+    }
+
+    [Fact]
+    public void A_frame_whose_height_changed_since_the_file_was_opened_is_refused_when_decoded()
+    {
+        byte[] data = SyntheticCr2.Build();
+        using RawFile file = RawFile.Open(data);
+        int sof = data.AsSpan().IndexOf(new byte[] { 0xFF, 0xC3 });
+        Assert.True(sof > 0);
+
+        // Marker (2), length (2), precision (1), then the height: one row less.
+        data[sof + 6]--;
+
+        Assert.Throws<CorruptRawFileException>(() => file.Decode());
+    }
+
+    [Fact]
+    public void A_sliced_image_far_larger_than_its_strip_is_refused_before_anything_is_allocated()
+    {
+        byte[] stream = [0xFF, 0xD8, 0xFF, 0xC3, 0, 14, 14, 0xFF, 0xFF, 0xFF, 0xFF, 2, 1, 0x11, 0, 2, 0x11, 0, .. new byte[80]];
+        byte[] file = SyntheticCr2.Build(new SyntheticCr2Options { RawStream = stream, Slices = [1, 65535, 65535] });
+
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        Exception? error = Record.Exception(() => RawFile.Open(file));
+        long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+
+        Assert.True(error is RawException, error?.GetType().Name);
+        Assert.True(allocated < 100_000, $"{allocated} bytes allocated");
+    }
+
+    [Fact]
+    public void A_sliced_image_is_decoded_without_a_buffer_the_size_of_the_image()
+    {
+        // Only two rows of the raster are kept: the allocation of a second decoding does not grow with the image.
+        using RawFile small = Open(new SyntheticCr2Options { Width = 64, Height = 40, Slices = [1, 32, 32] });
+        using RawFile large = Open(new SyntheticCr2Options { Width = 64, Height = 400, Slices = [1, 32, 32] });
+        ushort[] smallBuffer = new ushort[64 * 40], largeBuffer = new ushort[64 * 400];
+        small.Decode(smallBuffer);
+        large.Decode(largeBuffer);
+
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        large.Decode(largeBuffer);
+        long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+
+        Assert.True(allocated <= 1024, $"{allocated} bytes allocated");
     }
 
     [Fact]

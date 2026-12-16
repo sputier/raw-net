@@ -27,6 +27,9 @@ internal sealed record SyntheticCr2Options
     /// <summary>The values of the tag 0xC640 (slice count, width of a slice, width of the last one); null to leave the tag out.</summary>
     public ushort[]? Slices { get; init; } = [1, 32, 32];
 
+    /// <summary>Values of the slices tag written as LONG (type 4) instead of SHORT; they replace <see cref="Slices"/> in the file (the image is then cut as <see cref="Slices"/> says, if it is not null).</summary>
+    public uint[]? SlicesAsLong { get; init; }
+
     /// <summary>The compression code of the raw directory.</summary>
     public int RawCompression { get; init; } = 6;
 
@@ -213,7 +216,11 @@ internal static class SyntheticCr2
             .LazyLongs(273, 1, () => [rawDataOffset])
             .Longs(279, (uint)raw.Length)
             .Longs(0xC5D8, 1);
-        if (options.Slices is { } slices)
+        if (options.SlicesAsLong is { } longSlices)
+        {
+            rawDirectory.Longs(0xC640, longSlices);
+        }
+        else if (options.Slices is { } slices)
         {
             rawDirectory.Shorts(0xC640, slices);
         }

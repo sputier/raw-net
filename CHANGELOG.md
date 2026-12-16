@@ -15,8 +15,8 @@ change between minor versions.
   listed.
 - Decoding of the lossless JPEG raw image of a CR2 (`RawCompression.OldJpeg`, TIFF compression 6) with the column slices of the
   Canon format (tag 0xC640), 12 and 14 bits, through the lossless JPEG decoder of the library. The colour filter pattern comes
-  from the size of the raw image for the sizes checked on files (red, green, green, blue, or green, blue, red, green) and is
-  `Unknown` otherwise; the black level, the white level and the shutter count are null. sRAW and mRAW images (YCbCr) open with
+  from the model and the size of the raw image, for the bodies on which it was established on a file (red, green, green, blue,
+  or green, blue, red, green), and is `Unknown` otherwise; the black level, the white level and the shutter count are null. sRAW and mRAW images (YCbCr) open with
   their metadata and `Decode` throws `UnsupportedFormatException`.
 - `RawCompression.OldJpeg`: a NEF or DNG whose compression code is 6 now reports it instead of `Unknown`; `Decode` still refuses it.
 

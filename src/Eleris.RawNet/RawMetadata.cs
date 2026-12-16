@@ -85,7 +85,7 @@ public sealed record RawMetadata
     /// </summary>
     public int? WhiteLevel { get; init; }
 
-    /// <summary>The colour filter pattern from the top-left pixel of the raw image (not of the active area). <see cref="Eleris.RawNet.CfaPattern.Unknown"/> when the pattern is not a 2 x 2 one of red, green and blue photosites (a 6 x 6 pattern, for instance), or the image is not a mosaic. For a CR2 the file does not store it: it is given for the raw sizes that were checked on files, and is Unknown for any other.</summary>
+    /// <summary>The colour filter pattern from the top-left pixel of the raw image (not of the active area). <see cref="Eleris.RawNet.CfaPattern.Unknown"/> when the pattern is not a 2 x 2 one of red, green and blue photosites (a 6 x 6 pattern, for instance), or the image is not a mosaic. For a CR2 the file does not store it: it is given for the bodies (model and raw size) on which it was established on a file, and is Unknown for any other.</summary>
     public required CfaPattern CfaPattern { get; init; }
 
     /// <summary>The number of bits of a sample of the raw image. For a DNG with a linearization table, the number of bits of the linearized samples, which the decoding returns.</summary>

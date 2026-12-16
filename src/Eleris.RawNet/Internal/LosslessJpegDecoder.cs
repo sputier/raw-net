@@ -16,6 +16,29 @@ internal readonly record struct LosslessJpegFrame(int Width, int Height, int Com
 }
 
 /// <summary>
+/// Receives the rows of the raster of a lossless JPEG stream as they are decoded (see
+/// <see cref="LosslessJpegDecoder.Decode{TSink}(ByteSource, long, long, Span{ushort}, ref TSink, ref bool, CancellationToken)"/>).
+/// </summary>
+internal interface IRasterRowSink
+{
+    /// <summary>True for a sink that does something; false lets the decoder write the whole raster in its destination.</summary>
+    static abstract bool Active { get; }
+
+    /// <summary>Takes the samples of one row of the raster, <c>Width * Components</c> of them, valid until the call returns. A stream that is decoded again after a failure gives the rows again.</summary>
+    void Write(int row, ReadOnlySpan<ushort> samples);
+}
+
+/// <summary>The sink that is not one: the decoder writes the raster in its destination.</summary>
+internal struct NoRowSink : IRasterRowSink
+{
+    public static bool Active => false;
+
+    public readonly void Write(int row, ReadOnlySpan<ushort> samples)
+    {
+    }
+}
+
+/// <summary>
 /// Decodes a lossless JPEG stream (ITU-T T.81, process 14: SOF3, Huffman coding, predictors 1 to 7, point transform). The facts
 /// of the standard it relies on:
 /// <list type="bullet">
@@ -104,7 +127,8 @@ internal static class LosslessJpegDecoder
     public static long Decode(ByteSource source, long offset, long length, Span<ushort> destination, CancellationToken cancellationToken)
     {
         bool extraMode = false;
-        return Decode(source, offset, length, destination, ref extraMode, cancellationToken);
+        var none = default(NoRowSink);
+        return Decode(source, offset, length, destination, ref none, ref extraMode, cancellationToken);
     }
 
     /// <summary>
@@ -119,36 +143,51 @@ internal static class LosslessJpegDecoder
     /// </summary>
     public static long Decode(ByteSource source, long offset, long length, Span<ushort> destination, ref bool extraMode, CancellationToken cancellationToken)
     {
+        var none = default(NoRowSink);
+        return Decode(source, offset, length, destination, ref none, ref extraMode, cancellationToken);
+    }
+
+    /// <summary>
+    /// Decodes as <see cref="Decode(ByteSource, long, long, Span{ushort}, ref bool, CancellationToken)"/> does, but hands every row
+    /// of the raster to <paramref name="sink"/> as soon as it is decoded instead of keeping the raster: <paramref name="destination"/>
+    /// only holds two rows (<c>2 * Width * Components</c> samples) for the prediction. The stream must be one scan of all the
+    /// components without point transform (anything else is an <see cref="UnsupportedFormatException"/>). The sink is called
+    /// again from the first row when the stream is decoded a second time.
+    /// </summary>
+    public static long Decode<TSink>(ByteSource source, long offset, long length, Span<ushort> destination, ref TSink sink, ref bool extraMode, CancellationToken cancellationToken)
+        where TSink : IRasterRowSink, allows ref struct
+    {
         bool saw = false;
         if (extraMode)
         {
             try
             {
-                return Decode(source, offset, length, destination, sixteenBitExtra: true, ref saw, cancellationToken);
+                return Decode(source, offset, length, destination, ref sink, sixteenBitExtra: true, ref saw, cancellationToken);
             }
             catch (CorruptRawFileException)
             {
                 // Not in that mode after all: the file may mix both.
             }
 
-            long strict = Decode(source, offset, length, destination, sixteenBitExtra: false, ref saw, cancellationToken);
+            long strict = Decode(source, offset, length, destination, ref sink, sixteenBitExtra: false, ref saw, cancellationToken);
             extraMode = false;
             return strict;
         }
 
         try
         {
-            return Decode(source, offset, length, destination, sixteenBitExtra: false, ref saw, cancellationToken);
+            return Decode(source, offset, length, destination, ref sink, sixteenBitExtra: false, ref saw, cancellationToken);
         }
         catch (CorruptRawFileException)
         {
-            long loose = Decode(source, offset, length, destination, sixteenBitExtra: true, ref saw, cancellationToken);
+            long loose = Decode(source, offset, length, destination, ref sink, sixteenBitExtra: true, ref saw, cancellationToken);
             extraMode = saw;
             return loose;
         }
     }
 
-    private static long Decode(ByteSource source, long offset, long length, Span<ushort> destination, bool sixteenBitExtra, ref bool sawCategory16, CancellationToken cancellationToken)
+    private static long Decode<TSink>(ByteSource source, long offset, long length, Span<ushort> destination, ref TSink sink, bool sixteenBitExtra, ref bool sawCategory16, CancellationToken cancellationToken)
+        where TSink : IRasterRowSink, allows ref struct
     {
         CheckRange(source, offset, length);
         byte[] buffer = ArrayPool<byte>.Shared.Rent(BufferBytes);
@@ -177,7 +216,7 @@ internal static class LosslessJpegDecoder
                         }
 
                         frame = ParseFrame(reader.ReadSegment(), out ids);
-                        if (frame.SampleCount > destination.Length)
+                        if ((TSink.Active ? 2L * frame.Width * frame.Components : frame.SampleCount) > destination.Length)
                         {
                             throw new CorruptRawFileException("The JPEG frame is larger than the room given for it", null);
                         }
@@ -190,7 +229,7 @@ internal static class LosslessJpegDecoder
                             throw Unexpected(marker, "before the frame header");
                         }
 
-                        DecodeScan(ref reader, in tables, frame, ids, restart, ref decoded, destination, sixteenBitExtra, ref sawCategory16, cancellationToken);
+                        DecodeScan(ref reader, in tables, frame, ids, restart, ref decoded, destination, ref sink, sixteenBitExtra, ref sawCategory16, cancellationToken);
                         reader.EndEntropy(allowExtraByte: sixteenBitExtra);
                         break;
                     case Eoi:
@@ -380,7 +419,8 @@ internal static class LosslessJpegDecoder
         }
     }
 
-    private static void DecodeScan(ref Reader reader, in HuffmanTables tables, LosslessJpegFrame frame, uint ids, int restartInterval, ref int decoded, Span<ushort> destination, bool sixteenBitExtra, ref bool sawCategory16, CancellationToken cancellationToken)
+    private static void DecodeScan<TSink>(ref Reader reader, in HuffmanTables tables, LosslessJpegFrame frame, uint ids, int restartInterval, ref int decoded, Span<ushort> destination, ref TSink sink, bool sixteenBitExtra, ref bool sawCategory16, CancellationToken cancellationToken)
+        where TSink : IRasterRowSink, allows ref struct
     {
         ReadOnlySpan<byte> header = reader.ReadSegment();
         int count = header.Length > 0 ? header[0] : 0;
@@ -422,6 +462,11 @@ internal static class LosslessJpegDecoder
             throw new CorruptRawFileException("The JPEG scan parameters are invalid", null);
         }
 
+        if (TSink.Active && (count != frame.Components || transform != 0))
+        {
+            throw new UnsupportedFormatException("Rows can only be handed out for one scan of every component without point transform");
+        }
+
         // Every sample takes at least one bit: a stream too short for the frame is refused before any loop runs.
         long samples = (long)frame.Width * frame.Height * count;
         if (samples > (reader.Remaining * 8) + 64)
@@ -437,6 +482,10 @@ internal static class LosslessJpegDecoder
         {
             cancellationToken.ThrowIfCancellationRequested();
             int rowStart = row * width, x = 0;
+
+            // The row is decoded in place, or in one of the two halves of the work area, which the next row predicts from.
+            int rowBase = TSink.Active ? (row & 1) * stride : row * stride;
+            int aboveBase = TSink.Active ? stride - rowBase : rowBase - stride;
             while (x < width)
             {
                 if (untilRestart == 0)
@@ -461,18 +510,24 @@ internal static class LosslessJpegDecoder
                     int mode = pixel == intervalStart ? 0 : pixel - width - (x > 0 ? 1 : 0) < intervalStart ? 1 : x == 0 ? 2 : 3;
                     for (int j = 0; j < count; j++)
                     {
-                        int at = (pixel * components) + component[j];
+                        int offset = (x * components) + component[j];
+                        int at = rowBase + offset, above = aboveBase + offset;
                         int difference = ReadDifference(ref reader, in tables, table[j], sixteenBitExtra, ref sawCategory16);
                         int prediction = mode switch
                         {
                             0 => initial,
                             1 => destination[at - components],
-                            2 => destination[at - stride],
-                            _ => Predict(predictor, destination[at - components], destination[at - stride], destination[at - stride - components]),
+                            2 => destination[above],
+                            _ => Predict(predictor, destination[at - components], destination[above], destination[above - components]),
                         };
                         destination[at] = (ushort)(prediction + difference);
                     }
                 }
+            }
+
+            if (TSink.Active)
+            {
+                sink.Write(row, destination.Slice(rowBase, stride));
             }
         }
 

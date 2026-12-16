@@ -44,8 +44,10 @@ internal readonly record struct Cr2RawLayout(long Offset, long Length, int Frame
 /// the area that holds the picture, the borders being inclusive, at 5 to 8), 0xC (the serial number as a 32 bit integer, written as
 /// ten decimal digits when the Exif tag BodySerialNumber is absent), 0x95 (the lens, text) and 0x4001 (ColorData, 16 bit values).
 /// The first value of ColorData tells its version; the four white balance levels as shot (red, green, green, blue, where the green
-/// ones are the unit) are followed by the colour temperature, at index 25 for the old 582 value layout, 63 for the layouts of
-/// versions 1 to 15 and 71 for the layout of version -3 (the PowerShot bodies).</item>
+/// ones are the unit) are followed by the colour temperature. The index of the first level depends on the layout, which the
+/// number of values and the version tell: 25 for the old layout (582 values, version 1164), 63 for the layouts of versions 1 to
+/// 15 and 71 for the layout of version -3 (5120 values, the PowerShot and the first mirrorless bodies). Only the pairs seen on
+/// files are listed in the code; the levels were found by their shape (two equal greens, a plausible temperature after them).</item>
 /// </list>
 /// </summary>
 internal sealed class Cr2StructureReader
@@ -73,7 +75,7 @@ internal sealed class Cr2StructureReader
 
         Span<byte> header = stackalloc byte[HeaderBytes];
         source.ReadExactly(0, header);
-        return ((header[0] == 'I' && header[1] == 'I') || (header[0] == 'M' && header[1] == 'M')) && header[8] == 'C' && header[9] == 'R'
+        return ((header[0] == 'I' && header[1] == 'I') || (header[0] == 'M' && header[1] == 'M')) && header[8] == 'C' && header[9] == 'R' && header[10] is >= 1 and <= 3 && header[11] == 0
             && (header[0] == 'I' ? BinaryPrimitives.ReadUInt32LittleEndian(header[4..]) : BinaryPrimitives.ReadUInt32BigEndian(header[4..])) == HeaderBytes;
     }
 
@@ -159,7 +161,7 @@ internal sealed class Cr2StructureReader
             ImageHeight = height,
             ActiveArea = ReadActiveArea(reader, note, width, height),
             WhiteBalance = mosaic ? ReadWhiteBalance(reader, note) : null,
-            CfaPattern = mosaic ? PatternOfSize(width, height) : CfaPattern.Unknown,
+            CfaPattern = mosaic ? PatternOf(model, width, height) : CfaPattern.Unknown,
             BitsPerSample = frame.Precision,
             Compression = RawCompression.OldJpeg,
             CompressionCode = OldJpegCompression,
@@ -168,20 +170,36 @@ internal sealed class Cr2StructureReader
     }
 
     /// <summary>
-    /// The pattern at the first pixel of the raw image. The file does not say it and it is not the same for every sensor. On the
-    /// real files checked, the two green photosites of a 2 x 2 block are the pair of positions whose means over the picture are
-    /// equal: (even row, odd column) and (odd row, even column) for most sensors, (even, even) and (odd, odd) for two families
-    /// (the 5344 x 3516 and the 4160 x 3124 images). Red is in the even columns (the red and blue positions are told apart by
-    /// the correlation of their colour with the colour of the preview), so the patterns are red, green, green, blue and green,
-    /// blue, red, green. The answer is given by the size of the raw image, for the sizes checked, and is Unknown for any other
-    /// size so that it is never a guess.
+    /// The pattern at the first pixel of the raw image. The file does not say it and it is not the same for every sensor, so it
+    /// is given for the bodies (the model as written in the file, with the size of the raw image) on which it was established,
+    /// and is Unknown for any other, so that it is never a guess. How each entry was established, on one real file of the body:
+    /// the two green photosites of a 2 x 2 block are the pair of positions whose means over the picture are equal ((even row, odd
+    /// column) and (odd row, even column) give a red, green, green, blue pattern; (even, even) and (odd, odd) a green, blue, red,
+    /// green one); and the red and the blue positions are told apart by the correlation, over 32 x 32 pixel blocks, of the colour
+    /// of each of them (its level relative to the greens) with the red over green and the blue over green of the full size JPEG
+    /// preview of the same file: the entry is kept when the two positions point to opposite colours (each correlation
+    /// difference at least 0.25 in absolute value, and the margin between them at least 0.9). The bodies whose margin was lower
+    /// are left out, whatever the pattern of their siblings.
     /// </summary>
-    internal static CfaPattern PatternOfSize(int width, int height) => (width, height) switch
+    internal static CfaPattern PatternOf(string? model, int width, int height) => (model, width, height) switch
     {
-        (5344, 3516) or (4160, 3124) => CfaPattern.Gbrg,
-        (3516, 2328) or (3596, 2360) or (3744, 2784) or (3948, 2622) or (3984, 2622) or (4104, 3048) or (4176, 3062) or (4192, 3062)
-            or (4312, 2876) or (4352, 2874) or (4476, 2954) or (4480, 3366) or (4496, 3366) or (4768, 3516) or (4832, 3204)
-            or (5280, 3528) or (5568, 3708) or (5632, 3710) => CfaPattern.Rggb,
+            ("Canon EOS 1300D", 5344, 3516) or ("Canon EOS Rebel T100", 5344, 3516) or ("Canon EOS REBEL T2i", 5344, 3516) or
+            ("Canon EOS REBEL T3i", 5344, 3516) or ("Canon EOS REBEL T5", 5344, 3516) or ("Canon EOS Rebel T6", 5344, 3516) or
+            ("Canon PowerShot G15", 4160, 3124) or ("Canon PowerShot S100V", 4160, 3124) or ("Canon PowerShot S100", 4160, 3124) or
+            ("Canon PowerShot S110", 4160, 3124)
+            => CfaPattern.Gbrg,
+            ("Canon EOS-1D Mark III", 3984, 2622) or ("Canon EOS-1D Mark II N", 3596, 2360) or ("Canon EOS 1000D", 3948, 2622) or
+            ("Canon EOS 20D", 3596, 2360) or ("Canon EOS 30D", 3596, 2360) or ("Canon EOS 400D DIGITAL", 3948, 2622) or
+            ("Canon EOS 450D", 4312, 2876) or ("Canon EOS 500D", 4832, 3204) or ("Canon EOS 5D", 4476, 2954) or ("Canon EOS 650D", 5280, 3528) or
+            ("Canon EOS 6D", 5568, 3708) or ("Canon EOS 700D", 5280, 3528) or ("Canon EOS DIGITAL REBEL XSi", 4312, 2876) or
+            ("Canon EOS DIGITAL REBEL XT", 3516, 2328) or ("Canon EOS DIGITAL REBEL XTi", 3948, 2622) or ("Canon EOS Kiss Digital N", 3516, 2328) or
+            ("Canon EOS Kiss F", 3948, 2622) or ("Canon EOS Kiss X3", 4832, 3204) or ("Canon EOS M10", 5280, 3528) or ("Canon EOS M2", 5280, 3528) or
+            ("Canon EOS REBEL SL1", 5280, 3528) or ("Canon EOS REBEL T1i", 4832, 3204) or ("Canon EOS REBEL T3", 4352, 2874) or
+            ("Canon EOS REBEL T4i", 5280, 3528) or ("Canon EOS REBEL T5i", 5280, 3528) or ("Canon PowerShot G11", 3744, 2784) or
+            ("Canon PowerShot G12", 3744, 2784) or ("Canon PowerShot G1 X", 4496, 3366) or ("Canon PowerShot G1 X Mark II", 4480, 3366) or
+            ("Canon PowerShot G7 X", 5632, 3710) or ("Canon PowerShot G9", 4104, 3048) or ("Canon PowerShot SX50 HS", 4176, 3062) or
+            ("Canon PowerShot SX60 HS", 4768, 3516)
+            => CfaPattern.Rggb,
         _ => CfaPattern.Unknown,
     };
 
@@ -386,7 +404,7 @@ internal sealed class Cr2StructureReader
         }
 
         // n slices of the first width, then one of the last width: they must make up the whole width of the raster.
-        if (slices < 0 || first <= 0 || last <= 0 || ((slices * first) + last) != layout.RasterWidth)
+        if (slices < 0 || slices > layout.RasterWidth || first <= 0 || first > layout.RasterWidth || last <= 0 || ((slices * first) + last) != layout.RasterWidth)
         {
             throw new CorruptRawFileException("The slices of the raw image do not add up to its width");
         }
@@ -462,14 +480,16 @@ internal sealed class Cr2StructureReader
 
         // Some bodies write the 16 bit values as unsigned, whatever their sign (a version of -3 is 65533).
         version = (short)version;
+        // Only the (number of values, version) pairs seen on real files have a known place for the levels.
         int index = (entry.Count, version) switch
         {
-            (582, _) => 25,
-            ( >= 674, >= 1 and <= 15 and not 8 and not 12) => 63,
+            (582, 1164) => 25,
+            (674, 2) or (692, 3) or (796, 1) or (1227, 5) or (1250, 6) or (1251, 7) or (1273, 10) or (1275, 10) or (1312, 10) or (1313, 10)
+                or (1337, 7) or (1338, 7) or (1346, 9) or (1353, 14) or (1506, 11) or (1592, 13) or (1602, 15) => 63,
             (5120, -3) => 71,
             _ => -1,
         };
-        if (index < 0 || index + 4 >= entry.Count)
+        if (index < 0 || index + 4 > entry.Count)
         {
             return null;
         }
@@ -482,7 +502,10 @@ internal sealed class Cr2StructureReader
         }
 
         double green = (v[1] + v[2]) / 2.0;
-        if (green <= 0)
+
+        // The two greens of a record agree within a few percent on every file checked (the largest gap is 0.4 percent): a gap
+        // beyond 2 percent is not this record.
+        if (green <= 0 || Math.Abs(v[1] - v[2]) > 0.02 * green)
         {
             return null;
         }

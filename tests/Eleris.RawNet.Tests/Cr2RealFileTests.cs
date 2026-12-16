@@ -13,7 +13,7 @@ public class Cr2RealFileTests(ITestOutputHelper output)
         string[] files = [.. Directory.EnumerateFiles(directory!).Where(f => f.EndsWith(".cr2", StringComparison.OrdinalIgnoreCase)).Order(StringComparer.Ordinal)];
         Skip.If(files.Length == 0, "No .cr2 file in RAWNET_SAMPLES_DIR.");
 
-        int decoded = 0, converted = 0, refused = 0, notCr2 = 0;
+        int known = 0, decoded = 0, converted = 0, refused = 0, notCr2 = 0;
         ushort[] mosaic = [];
         for (int index = 0; index < files.Length; index++)
         {
@@ -49,7 +49,8 @@ public class Cr2RealFileTests(ITestOutputHelper output)
 
             string label = $"#{index} {m.ImageWidth}x{m.ImageHeight} {m.BitsPerSample}b cfa {m.CfaPattern} wb {(m.WhiteBalance is { } wb ? $"{wb.Red:F2}/{wb.Blue:F2}" : "none")}";
             int count = m.ImageWidth * m.ImageHeight;
-            if (m.CfaPattern == CfaPattern.Unknown)
+            RawStructure structure = new RawStructureReader().Read(ByteSource.FromMemory(bytes));
+            if (structure.NotDecodableReason is not null)
             {
                 // sRAW and mRAW: YCbCr, not a mosaic.
                 Assert.Throws<UnsupportedFormatException>(() => raw.Decode());
@@ -67,9 +68,10 @@ public class Cr2RealFileTests(ITestOutputHelper output)
             Assert.Equal(count, raw.Decode(mosaic));
             CheckMosaic(mosaic, m, bytes, label);
             decoded++;
+            known += m.CfaPattern == CfaPattern.Unknown ? 0 : 1;
         }
 
-        output.WriteLine($"decoded {decoded}, refused {refused}, other format {converted}, not TIFF {notCr2}");
+        output.WriteLine($"decoded {decoded} ({known} with a known pattern), refused {refused}, other format {converted}, not TIFF {notCr2}");
         Assert.True(decoded > 0, "No file decoded.");
     }
 
@@ -106,11 +108,16 @@ public class Cr2RealFileTests(ITestOutputHelper output)
         }
 
         double[] mean = [sum[0] / n[0], sum[1] / n[1], sum[2] / n[2], sum[3] / n[3]];
-        (int g1, int g2) = m.CfaPattern is CfaPattern.Rggb or CfaPattern.Bggr ? (1, 2) : (0, 3);
-        (int o1, int o2) = m.CfaPattern is CfaPattern.Rggb or CfaPattern.Bggr ? (0, 3) : (1, 2);
-        double greens = mean[g1] / mean[g2], others = mean[o1] / mean[o2];
+        double diagonal = mean[0] / mean[3], anti = mean[1] / mean[2];
+        bool diagonalGreens = Math.Abs(Math.Log(diagonal)) < Math.Abs(Math.Log(anti));
+        (int g1, int g2) = diagonalGreens ? (0, 3) : (1, 2);
+        double greens = mean[g1] / mean[g2];
         Assert.InRange(greens, 0.97, 1.03);
-        Assert.True(Math.Abs(Math.Log(greens)) < Math.Abs(Math.Log(others)) || Math.Abs(Math.Log(others)) < 0.05, $"{label}: greens {greens:F3}, other pair {others:F3}");
+        if (m.CfaPattern != CfaPattern.Unknown)
+        {
+            // A pattern that is given must put the greens where they were found.
+            Assert.Equal(diagonalGreens, m.CfaPattern is CfaPattern.Gbrg or CfaPattern.Grbg);
+        }
 
         // The image is smooth, also across the borders of the slices: a slice put in the wrong place shows as a step.
         Cr2RawLayout layout = structure.Cr2!.Value;

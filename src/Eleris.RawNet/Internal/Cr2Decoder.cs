@@ -37,30 +37,70 @@ internal static class Cr2Decoder
             return used;
         }
 
-        ushort[] raster = ArrayPool<ushort>.Shared.Rent(count);
+        // Two rows of the raster are all the decoder keeps; every row is put in the columns of its slices as soon as it is decoded.
+        ushort[] work = ArrayPool<ushort>.Shared.Rent(checked(2 * layout.RasterWidth));
         try
         {
-            long used = LosslessJpegDecoder.Decode(source, layout.Offset, layout.Length, raster.AsSpan(0, count), cancellationToken);
-            CheckRange(raster.AsSpan(0, count), limit);
-            int from = 0, column = 0;
-            for (int slice = 0; slice < layout.SliceCount; slice++)
+            var sink = new SliceWriter(destination[..count], layout, height);
+            bool extraMode = false;
+            long used = LosslessJpegDecoder.Decode(source, layout.Offset, layout.Length, work, ref sink, ref extraMode, cancellationToken);
+            if (sink.Or >= limit)
             {
-                cancellationToken.ThrowIfCancellationRequested();
-                int sliceWidth = slice == layout.SliceCount - 1 ? layout.LastSliceWidth : layout.SliceWidth;
-                for (int row = 0; row < height; row++)
-                {
-                    raster.AsSpan(from + (row * sliceWidth), sliceWidth).CopyTo(destination.Slice((row * width) + column, sliceWidth));
-                }
-
-                from += sliceWidth * height;
-                column += sliceWidth;
+                throw new CorruptRawFileException("The raw image holds a sample out of range", null);
             }
 
             return used;
         }
         finally
         {
-            ArrayPool<ushort>.Shared.Return(raster);
+            ArrayPool<ushort>.Shared.Return(work);
+        }
+    }
+
+    /// <summary>Puts the rows of the raster in the image: the raster is the slices one after the other, each one row after row.</summary>
+    private ref struct SliceWriter : IRasterRowSink
+    {
+        private readonly Span<ushort> _image;
+        private readonly Cr2RawLayout _layout;
+        private readonly int _height;
+
+        public SliceWriter(Span<ushort> image, Cr2RawLayout layout, int height)
+        {
+            _image = image;
+            _layout = layout;
+            _height = height;
+        }
+
+        /// <summary>The bits of all the samples that were written.</summary>
+        public uint Or;
+
+        public static bool Active => true;
+
+        public void Write(int row, ReadOnlySpan<ushort> samples)
+        {
+            int width = _layout.RasterWidth;
+            long flat = (long)row * width;
+            int position = 0;
+            uint or = 0;
+            foreach (ushort sample in samples)
+            {
+                or |= sample;
+            }
+
+            Or |= or;
+            while (position < samples.Length)
+            {
+                // The slice the sample belongs to, and where it is in it.
+                long sliceSize = (long)_layout.SliceWidth * _height;
+                int slice = (int)Math.Min(flat / sliceSize, _layout.SliceCount - 1);
+                int sliceWidth = slice == _layout.SliceCount - 1 ? _layout.LastSliceWidth : _layout.SliceWidth;
+                long inside = flat - (slice * sliceSize);
+                int imageRow = (int)(inside / sliceWidth), column = (int)(inside % sliceWidth);
+                int run = Math.Min(sliceWidth - column, samples.Length - position);
+                samples.Slice(position, run).CopyTo(_image.Slice((imageRow * width) + (slice * _layout.SliceWidth) + column, run));
+                position += run;
+                flat += run;
+            }
         }
     }
 
