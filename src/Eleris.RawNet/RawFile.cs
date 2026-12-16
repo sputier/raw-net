@@ -84,7 +84,7 @@ public sealed class RawFile : IDisposable, IAsyncDisposable
     /// <summary>Decodes the raw image into a new array.</summary>
     /// <param name="cancellationToken">Cancels the decoding.</param>
     /// <returns>The mosaic and what describes it.</returns>
-    /// <exception cref="UnsupportedCompressionException">The samples use a compression the library does not decode yet (a DNG with lossless JPEG samples, for instance).</exception>
+    /// <exception cref="UnsupportedCompressionException">The samples use a compression the library does not decode yet (a DNG with lossy JPEG or deflate samples, for instance).</exception>
     /// <exception cref="UnsupportedFormatException">The samples have a size the library does not decode (for a NEF 12 and 14 bits are, for a DNG 8 to 16 bits), or the DNG image is not a one-sample mosaic of unsigned integers (a LinearRaw image, several samples per pixel, floating point samples).</exception>
     /// <exception cref="CorruptRawFileException">The strips or tiles of the raw image are too short for the image.</exception>
     /// <exception cref="ObjectDisposedException">The file is disposed.</exception>
@@ -104,7 +104,7 @@ public sealed class RawFile : IDisposable, IAsyncDisposable
     /// <param name="cancellationToken">Cancels the decoding.</param>
     /// <returns>The number of samples written.</returns>
     /// <exception cref="ArgumentException"><paramref name="destination"/> is too small.</exception>
-    /// <exception cref="UnsupportedCompressionException">The samples use a compression the library does not decode yet (a DNG with lossless JPEG samples, for instance).</exception>
+    /// <exception cref="UnsupportedCompressionException">The samples use a compression the library does not decode yet (a DNG with lossy JPEG or deflate samples, for instance).</exception>
     /// <exception cref="UnsupportedFormatException">The samples have a size the library does not decode (for a NEF 12 and 14 bits are, for a DNG 8 to 16 bits), or the DNG image is not a one-sample mosaic of unsigned integers (a LinearRaw image, several samples per pixel, floating point samples).</exception>
     /// <exception cref="CorruptRawFileException">The strips or tiles of the raw image are too short for the image.</exception>
     /// <exception cref="ObjectDisposedException">The file is disposed.</exception>
@@ -214,15 +214,24 @@ public sealed class RawFile : IDisposable, IAsyncDisposable
                 throw new UnsupportedFormatException(reason);
             }
 
-            if (metadata.Compression != RawCompression.Uncompressed)
+            if (metadata.Compression is not (RawCompression.Uncompressed or RawCompression.Jpeg))
             {
-                throw new UnsupportedCompressionException(metadata.CompressionCode, metadata.Compression == RawCompression.Jpeg ? "Lossless JPEG, not decoded yet" : null);
+                throw new UnsupportedCompressionException(metadata.CompressionCode, null);
             }
 
             // The strips or tiles are checked once: the structure does not change.
             if (!Volatile.Read(ref _rangesChecked))
             {
-                DngUncompressedDecoder.Check(_structure);
+                if (metadata.Compression == RawCompression.Jpeg)
+                {
+                    DngJpegDecoder.Check(_structure);
+                    DngJpegDecoder.CheckVariant(_source, _structure);
+                }
+                else
+                {
+                    DngUncompressedDecoder.Check(_structure);
+                }
+
                 Volatile.Write(ref _rangesChecked, true);
             }
 
@@ -260,7 +269,14 @@ public sealed class RawFile : IDisposable, IAsyncDisposable
     {
         if (_structure.IsDng)
         {
-            DngUncompressedDecoder.Decode(_source, _structure, destination, cancellationToken);
+            if (Metadata.Compression == RawCompression.Jpeg)
+            {
+                DngJpegDecoder.Decode(_source, _structure, destination, cancellationToken);
+            }
+            else
+            {
+                DngUncompressedDecoder.Decode(_source, _structure, destination, cancellationToken);
+            }
         }
         else if (Metadata.Compression == RawCompression.NikonCompressed)
         {

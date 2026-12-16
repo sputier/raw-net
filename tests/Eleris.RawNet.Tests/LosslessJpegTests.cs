@@ -514,4 +514,142 @@ public class LosslessJpegTests
 
         Assert.True(survived < 4000);
     }
+
+    private static ushort[] Jumps(int count) => [.. Enumerable.Range(0, count).Select(i => (ushort)((i * 7 % 5 == 0) ? 32768 : (i % 3 == 0 ? 0 : i * 11 % 40000)))];
+
+    [Theory]
+    [InlineData(1, 1)]
+    [InlineData(2, 6)]
+    public void A_difference_of_category_16_has_no_extra_bits_as_the_standard_says(int components, int predictor)
+    {
+        ushort[] samples = Jumps(24 * 16 * components);
+        byte[] stream = LosslessJpegEncoder.Encode(samples, 24, 16, components, 16, new LosslessJpegOptions { Predictor = predictor });
+
+        Assert.Equal(samples, Decode(stream, 24, 16, components));
+    }
+
+    [Theory]
+    [InlineData(1, 1)]
+    [InlineData(2, 1)]
+    [InlineData(3, 4)]
+    public void A_stream_that_writes_16_bits_after_a_difference_of_category_16_is_decoded_too(int components, int predictor)
+    {
+        // Seen in camera files: the standard has no extra bits for category 16, some encoders write 16.
+        ushort[] samples = Jumps(24 * 16 * components);
+        byte[] stream = LosslessJpegEncoder.Encode(samples, 24, 16, components, 16, new LosslessJpegOptions { Predictor = predictor, SixteenBitExtra = true });
+
+        Assert.Equal(samples, Decode(stream, 24, 16, components));
+    }
+
+    [Fact]
+    public void One_more_byte_after_the_data_of_a_scan_is_tolerated_but_not_two()
+    {
+        ushort[] samples = Samples(24 * 16 * 2, 12, 2, 300);
+        byte[] stream = LosslessJpegEncoder.Encode(samples, 24, 16, 2, 12, new LosslessJpegOptions { ExtraByte = true });
+
+        Assert.Equal(samples, Decode(stream, 24, 16, 2));
+        Assert.Equal(samples, Decode(LosslessJpegEncoder.Encode(samples, 24, 16, 2, 12, new LosslessJpegOptions { ExtraByte = true, SeparateScans = true }), 24, 16, 2));
+
+        byte[] two = [.. stream[..^2], 0x66, .. stream[^2..]];
+        Assert.Throws<CorruptRawFileException>(() => Decode(two, 24, 16, 2));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Streams_with_extra_bits_and_complete_tables_still_come_out_right(bool skewed)
+    {
+        // With every category defined, the strict pass has no missing code to stop on: the misaligned end must.
+        ushort[] samples = Jumps(32 * 20 * 2);
+        byte[] stream = LosslessJpegEncoder.Encode(samples, 32, 20, 2, 16, new LosslessJpegOptions { SixteenBitExtra = true, Shape = skewed ? HuffmanShape.Skewed : HuffmanShape.Flat });
+
+        Assert.Equal(samples, Decode(stream, 32, 20, 2));
+    }
+
+    [Fact]
+    public void The_mode_of_a_stream_with_category_16_is_remembered_and_dropped_when_the_next_stream_is_standard()
+    {
+        ushort[] samples = Jumps(24 * 16);
+        byte[] extra = LosslessJpegEncoder.Encode(samples, 24, 16, 1, 16, new LosslessJpegOptions { SixteenBitExtra = true });
+        byte[] standard = LosslessJpegEncoder.Encode(samples, 24, 16, 1, 16);
+        ByteSource Source(byte[] data) => ByteSource.FromMemory(data);
+        bool mode = false;
+        ushort[] destination = new ushort[24 * 16];
+
+        LosslessJpegDecoder.Decode(Source(extra), 0, extra.Length, destination, ref mode, CancellationToken.None);
+        Assert.True(mode);
+        Assert.Equal(samples, destination);
+
+        Array.Clear(destination);
+        LosslessJpegDecoder.Decode(Source(standard), 0, standard.Length, destination, ref mode, CancellationToken.None);
+        Assert.False(mode);
+        Assert.Equal(samples, destination);
+
+        Array.Clear(destination);
+        LosslessJpegDecoder.Decode(Source(extra), 0, extra.Length, destination, ref mode, CancellationToken.None);
+        LosslessJpegDecoder.Decode(Source(extra), 0, extra.Length, destination, ref mode, CancellationToken.None);
+        Assert.True(mode);
+        Assert.Equal(samples, destination);
+    }
+
+    [Fact]
+    public void An_extra_byte_is_refused_between_restart_intervals_and_when_both_modes_fail()
+    {
+        ushort[] samples = Samples(24 * 16 * 2, 12, 2, 300);
+
+        byte[] restarts = LosslessJpegEncoder.Encode(samples, 24, 16, 2, 12, new LosslessJpegOptions { ExtraByte = true, RestartInterval = 20 });
+        Assert.Throws<CorruptRawFileException>(() => Decode(restarts, 24, 16, 2));
+
+        byte[] cut = LosslessJpegEncoder.Encode(Jumps(24 * 16), 24, 16, 1, 16, new LosslessJpegOptions { SixteenBitExtra = true });
+        Assert.Throws<CorruptRawFileException>(() => Decode(cut[..(cut.Length / 2)], 24, 16, 1));
+    }
+
+    [Fact]
+    public void Damaged_streams_with_category_16_fail_with_a_RawException_in_both_modes()
+    {
+        var random = new Random(99);
+        foreach (bool extra in new[] { false, true })
+        {
+            byte[] original = LosslessJpegEncoder.Encode(Jumps(24 * 16 * 2), 24, 16, 2, 16, new LosslessJpegOptions { SixteenBitExtra = extra });
+            for (int iteration = 0; iteration < 500; iteration++)
+            {
+                byte[] stream = (byte[])original.Clone();
+                for (int i = random.Next(1, 4); i > 0; i--)
+                {
+                    stream[random.Next(stream.Length)] = (byte)random.Next(256);
+                }
+
+                Exception? error = Record.Exception(() => Decode(stream, 24, 16, 2));
+                Assert.True(error is null or RawException, $"{error?.GetType().Name}: {error?.Message}");
+            }
+        }
+    }
+
+    private sealed class CancellingSource(byte[] data, CancellationTokenSource cancellation, int cancelOnRead) : ByteSource
+    {
+        private int _reads;
+
+        public override long Length => data.Length;
+
+        public override void ReadExactly(long offset, Span<byte> destination)
+        {
+            if (++_reads == cancelOnRead)
+            {
+                cancellation.Cancel();
+            }
+
+            data.AsSpan(checked((int)offset), destination.Length).CopyTo(destination);
+        }
+    }
+
+    [Fact]
+    public void Cancelling_during_the_second_pass_stops_the_decoding()
+    {
+        byte[] stream = LosslessJpegEncoder.Encode(Jumps(24 * 16), 24, 16, 1, 16, new LosslessJpegOptions { SixteenBitExtra = true });
+        using var cancellation = new CancellationTokenSource();
+        // The strict pass reads the stream once and fails; the second pass starts with the next read.
+        var source = new CancellingSource(stream, cancellation, 2);
+
+        Assert.Throws<OperationCanceledException>(() => LosslessJpegDecoder.Decode(source, 0, stream.Length, new ushort[24 * 16], cancellation.Token));
+    }
 }

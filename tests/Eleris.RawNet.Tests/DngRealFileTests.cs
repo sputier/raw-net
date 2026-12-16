@@ -12,7 +12,7 @@ public class DngRealFileTests(ITestOutputHelper output)
         string[] files = [.. Directory.EnumerateFiles(directory!).Where(f => f.EndsWith(".dng", StringComparison.OrdinalIgnoreCase)).Order(StringComparer.Ordinal)];
         Skip.If(files.Length == 0, "No .dng file in RAWNET_SAMPLES_DIR.");
 
-        int decoded = 0, refused = 0;
+        int decoded = 0, refused = 0, jpegDecoded = 0;
         ushort[] mosaic = [];
         for (int index = 0; index < files.Length; index++)
         {
@@ -61,6 +61,12 @@ public class DngRealFileTests(ITestOutputHelper output)
                 }
 
                 Assert.InRange(max, 1, (1 << m.BitsPerSample) - 1);
+                AssertGreensAgree(mosaic.AsSpan(0, count), m);
+                if (m.Compression == RawCompression.Jpeg)
+                {
+                    jpegDecoded++;
+                }
+
                 output.WriteLine($"{label}: decoded, max {max}, white {m.WhiteLevel}, black {m.BlackLevel}, area {m.ActiveArea}, wb {m.WhiteBalance}");
                 decoded++;
             }
@@ -78,6 +84,37 @@ public class DngRealFileTests(ITestOutputHelper output)
         }
 
         Assert.True(decoded > 0, "No file decoded.");
+        Assert.True(jpegDecoded > 0, "No lossless JPEG file decoded.");
         output.WriteLine($"{decoded} decoded, {refused} refused");
+    }
+
+    // On a real scene the two green photosites of a 2 x 2 block have about the same mean: a wrong pattern phase, a misplaced
+    // tile or a wrong sample size shows here. Only the central part of the image is looked at.
+    private static void AssertGreensAgree(ReadOnlySpan<ushort> mosaic, RawMetadata m)
+    {
+        if (m.CfaPattern == CfaPattern.Unknown)
+        {
+            return;
+        }
+
+        int width = m.ImageWidth, height = m.ImageHeight;
+        double[] sum = new double[4];
+        long count = 0;
+        for (int y = height / 4; y < (height / 4 * 3) - 1; y++)
+        {
+            for (int x = width / 4; x < (width / 4 * 3) - 1; x++)
+            {
+                sum[((y & 1) << 1) | (x & 1)] += mosaic[(y * width) + x];
+                if ((x & 1) == 0 && (y & 1) == 0)
+                {
+                    count++;
+                }
+            }
+        }
+
+        // Positions: 0 top left, 1 top right, 2 bottom left, 3 bottom right.
+        (int a, int b) = m.CfaPattern is CfaPattern.Rggb or CfaPattern.Bggr ? (1, 2) : (0, 3);
+        double greenA = sum[a] / count, greenB = sum[b] / count;
+        Assert.True(Math.Abs(greenA - greenB) <= 0.08 * Math.Max(greenA, greenB), $"greens {greenA:F0} and {greenB:F0}");
     }
 }
